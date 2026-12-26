@@ -1,6 +1,6 @@
 # inventory-api
 
-Backend for tracking stock quantities. Currently it has a health check, login and logout for Workers, and commands that manage their accounts.
+Backend for tracking stock quantities. Currently it has a health check, login and logout for Workers, commands that manage their accounts, and endpoints to create and view Items.
 
 ## Setup
 
@@ -113,6 +113,51 @@ Unknown usernames are counted in the same way, so `429` does not reveal who work
 
 Expired Sessions are deleted from the database at server start and on each successful login.
 
+## Items
+
+An Item is a kind of goods kept in the warehouse.
+
+### Creating an Item
+
+`POST /items` is only for Admins. It takes a JSON body:
+
+```json
+{ "name": "Copper cable", "sku": "CAB-01", "unit": "m", "minStock": 20 }
+```
+
+- **`name`**: 1 to 200 characters, without the spaces around it. Names may repeat.
+- **`sku`**: the code people use to identify the Item, see [SKU rules](#sku-rules).
+- **`unit`**: `pcs`, `kg`, `l` or `m`.
+- **`minStock`**: the Minimum Stock, from 0 to 1,000,000. Optional, 0 by default. It has at most 3 decimal places and must be whole for `pcs`. A more precise value is rejected, not rounded.
+
+Any other field is rejected, so an attempt to set `stock` is not silently ignored. The answer is `201` with the Item:
+
+```json
+{
+  "id": 1,
+  "name": "Copper cable",
+  "sku": "CAB-01",
+  "unit": "m",
+  "minStock": 20,
+  "stock": 0,
+  "needsReorder": true
+}
+```
+
+`needsReorder` is true when `stock` is less than `minStock`. The `id` is never reused, even if the Item is deleted.
+
+### SKU rules
+
+A SKU may contain any characters, including Cyrillic letters and inner spaces, except control characters such as tabs and line breaks. Before it is stored, spaces around it are removed, letters become uppercase and the text is converted to Unicode NFC. The result must be 1 to 64 characters and is what the API returns.
+
+No two Items may have the same stored SKU: `cab-01` and `CAB-01` are the same, and so are `кабель` and `КАБЕЛЬ`. A SKU that is already taken returns `409` with the code `sku_taken`.
+
+Cyrillic and Latin letters that look alike are different characters, so `САВ-01` typed in Cyrillic and `CAB-01` typed in Latin are two different SKUs. The API does not warn about this, so check the keyboard layout when you enter a SKU.
+
+### Viewing an Item
+
+`GET /items/:id` is for every Worker. It returns `200` with the Item in the same shape, or `404` if no Item has this id.
+
 ## Access
 
 Every address except `GET /health` and `POST /auth/login` requires a Session. Without one it returns `401`, whether or not the address exists. With one, an unknown address returns `404`.
@@ -128,7 +173,7 @@ Every Worker may use a protected endpoint, whatever their Role. To restrict one 
 app.post("/items", requireAdmin, jsonBody, createItemHandler(db));
 ```
 
-A Storekeeper then gets `403`, and a caller without a Session still gets `401`. No endpoint is restricted yet; the one above is only an example.
+A Storekeeper then gets `403`, even for a malformed body, and a caller without a Session still gets `401`. `POST /items` is restricted in this way.
 
 A public endpoint that reads a body takes `jsonBody` in its own registration, as login does. Any other middleware that reads bodies belongs below `requireSession`, so that callers without a Session get `401` even for a malformed body.
 
@@ -140,15 +185,16 @@ Errors have one shape. `code` is stable and meant for programs; `message` is for
 { "error": { "code": "unauthenticated", "message": "A Session is required." } }
 ```
 
-| Status | Code                  | Meaning                                                                    |
-| ------ | --------------------- | -------------------------------------------------------------------------- |
-| `400`  | `invalid_request`     | Malformed JSON, a body over 100 kB, or fields that are missing or not text |
-| `401`  | `invalid_credentials` | Wrong username or password, or a Deactivated Worker                        |
-| `401`  | `unauthenticated`     | The request has no valid Session                                           |
-| `403`  | `forbidden`           | The Worker's Role does not allow this                                      |
-| `404`  | `not_found`           | There is nothing at this address                                           |
-| `429`  | `too_many_attempts`   | Too many failed logins, see [Login attempt limit](#login-attempt-limit)    |
-| `500`  | `internal_error`      | Unexpected failure; the details are only in the server logs                |
+| Status | Code                  | Meaning                                                                   |
+| ------ | --------------------- | ------------------------------------------------------------------------- |
+| `400`  | `invalid_request`     | Malformed JSON, a body over 100 kB, or missing, invalid or unknown fields |
+| `401`  | `invalid_credentials` | Wrong username or password, or a Deactivated Worker                       |
+| `401`  | `unauthenticated`     | The request has no valid Session                                          |
+| `403`  | `forbidden`           | The Worker's Role does not allow this                                     |
+| `404`  | `not_found`           | There is nothing at this address, or no Item with this id                 |
+| `409`  | `sku_taken`           | Another Item already has this SKU, see [SKU rules](#sku-rules)            |
+| `429`  | `too_many_attempts`   | Too many failed logins, see [Login attempt limit](#login-attempt-limit)   |
+| `500`  | `internal_error`      | Unexpected failure; the details are only in the server logs               |
 
 The `503` response of `GET /health` is the exception and keeps its own shape.
 

@@ -4,10 +4,12 @@ import { pinoHttp } from "pino-http";
 import type { Db } from "./db/client.ts";
 import { sendError } from "./errors.ts";
 import { requireSession } from "./middleware/authentication.ts";
+import { requireAdmin } from "./middleware/authorization.ts";
 import { handleError } from "./middleware/error-handler.ts";
 import { jsonBody } from "./middleware/json-body.ts";
 import { loginHandler, logoutHandler, meHandler } from "./routes/auth.ts";
 import { healthHandler } from "./routes/health.ts";
+import { createItemHandler, viewItemHandler } from "./routes/items.ts";
 
 /** Log paths of the headers that carry Session tokens. */
 const SECRET_HEADERS = ["req.headers.cookie", 'res.headers["set-cookie"]'];
@@ -43,6 +45,8 @@ export function createApp({
   app.use(requireSession(db, now));
   app.get("/auth/me", meHandler);
   app.post("/auth/logout", logoutHandler({ db, cookieSecure }));
+  app.post("/items", requireAdmin, jsonBody, createItemHandler(db));
+  app.get("/items/:id", viewItemHandler(db));
 
   app.use((_req, res) => {
     sendError(res, 404, "not_found", "There is nothing at this address.");
