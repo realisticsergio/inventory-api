@@ -29,6 +29,13 @@
       "when": 1798308036874,
       "tag": "0003_create_items",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1798308902484,
+      "tag": "0004_create_movements",
+      "breakpoints": true
     }
   ]
 }

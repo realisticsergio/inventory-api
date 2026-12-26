@@ -9,7 +9,11 @@ import { handleError } from "./middleware/error-handler.ts";
 import { jsonBody } from "./middleware/json-body.ts";
 import { loginHandler, logoutHandler, meHandler } from "./routes/auth.ts";
 import { healthHandler } from "./routes/health.ts";
-import { createItemHandler, viewItemHandler } from "./routes/items.ts";
+import {
+  createItemHandler,
+  recordReceiptHandler,
+  viewItemHandler,
+} from "./routes/items.ts";
 
 /** Log paths of the headers that carry Session tokens. */
 const SECRET_HEADERS = ["req.headers.cookie", 'res.headers["set-cookie"]'];
@@ -47,6 +51,7 @@ export function createApp({
   app.post("/auth/logout", logoutHandler({ db, cookieSecure }));
   app.post("/items", requireAdmin, jsonBody, createItemHandler(db));
   app.get("/items/:id", viewItemHandler(db));
+  app.post("/items/:id/receipts", jsonBody, recordReceiptHandler({ db, now }));
 
   app.use((_req, res) => {
     sendNoSuchAddress(res);

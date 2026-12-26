@@ -1,6 +1,6 @@
 # inventory-api
 
-Backend for tracking stock quantities. Currently it has a health check, login and logout for Workers, commands that manage their accounts, and endpoints to create and view Items.
+Backend for tracking stock quantities. Currently it has a health check, login and logout for Workers, commands that manage their accounts, and endpoints to create and view Items and record Receipts.
 
 ## Setup
 
@@ -157,6 +157,34 @@ Cyrillic and Latin letters that look alike are different characters, so `САВ-
 ### Viewing an Item
 
 `GET /items/:id` is for every Worker. It returns `200` with the Item in the same shape, or `404` if no Item has this id.
+
+`stock` is the quantity in the warehouse now. It is not stored but calculated from the Item's recorded Receipts, and the sum is exact: 0.1 and 0.2 make 0.3.
+
+### Recording a Receipt
+
+A Receipt brings a quantity of an Item into the warehouse. Every Worker can record one with `POST /items/:id/receipts`, which takes a JSON body:
+
+```json
+{ "quantity": 12.5, "comment": "Invoice 118" }
+```
+
+- **`quantity`**: above 0 and at most 1,000,000, in the Item's Unit. It has at most 3 decimal places and must be whole for `pcs`. A more precise value is rejected, not rounded. The limit applies to one Receipt, not to `stock`.
+- **`comment`**: up to 500 characters, without the spaces around it. Optional: if it is missing, `null` or empty, the Receipt has no comment and the answer contains `null`.
+
+Any other field is rejected. The answer is `201` with the recorded Movement, or `404` if no Item has this id:
+
+```json
+{
+  "id": 7,
+  "type": "receipt",
+  "quantity": 12.5,
+  "comment": "Invoice 118",
+  "recordedAt": "2026-12-26T10:15:00.000Z",
+  "recordedBy": "taras"
+}
+```
+
+`recordedAt` is the server's time and `recordedBy` is the username of the Worker who sent the request. A recorded Movement cannot be changed or deleted.
 
 ## Access
 

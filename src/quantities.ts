@@ -14,12 +14,17 @@ export function fromThousandths(thousandths: number): number {
   return thousandths / SCALE;
 }
 
-/** A quantity from 0 to the limit that can be stored without rounding. */
-export function quantitySchema(field: string) {
-  const message = `${field} must be a number from 0 to ${MAX_QUANTITY} with at most 3 decimal places.`;
-  return z
-    .number(message)
-    .min(0, message)
+/** A quantity up to the limit that can be stored without rounding. */
+export function quantitySchema(
+  field: string,
+  { allowZero }: { allowZero: boolean },
+) {
+  const range = allowZero
+    ? `from 0 to ${MAX_QUANTITY}`
+    : `above 0 and at most ${MAX_QUANTITY}`;
+  const message = `${field} must be a number ${range} with at most 3 decimal places.`;
+  const number = z.number(message);
+  return (allowZero ? number.min(0, message) : number.positive(message))
     .max(MAX_QUANTITY, message)
     .refine(
       (quantity) => fromThousandths(toThousandths(quantity)) === quantity,

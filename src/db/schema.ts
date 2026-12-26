@@ -1,5 +1,5 @@
 // Run `npm run db:generate` after changing the tables.
-import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 export const ROLES = ["admin", "storekeeper"] as const;
 
@@ -33,3 +33,25 @@ export const items = sqliteTable("items", {
   unit: text({ enum: UNITS }).notNull(),
   minStockThousandths: integer("min_stock").notNull().default(0),
 });
+
+/** Every type adds to Stock. */
+export const MOVEMENT_TYPES = ["receipt"] as const;
+
+/** Rows are never changed or deleted, see docs/adr/0001-immutable-movements.md. */
+export const movements = sqliteTable(
+  "movements",
+  {
+    id: integer().primaryKey(),
+    itemId: integer("item_id")
+      .notNull()
+      .references(() => items.id),
+    type: text({ enum: MOVEMENT_TYPES }).notNull(),
+    quantityThousandths: integer("quantity").notNull(),
+    workerId: integer("worker_id")
+      .notNull()
+      .references(() => workers.id),
+    recordedAt: integer("recorded_at", { mode: "timestamp_ms" }).notNull(),
+    comment: text(),
+  },
+  (table) => [index("movements_item_id_index").on(table.itemId)],
+);
