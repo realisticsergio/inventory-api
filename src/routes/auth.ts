@@ -1,6 +1,6 @@
 import type { Request, RequestHandler } from "express";
 import { z } from "zod";
-import type { Db } from "../db/client.ts";
+import type { Db, Queries } from "../db/client.ts";
 import { sendError } from "../errors.ts";
 import { LoginAttempts } from "../login-attempts.ts";
 import { currentWorker } from "../middleware/authentication.ts";
@@ -14,7 +14,7 @@ import {
   deleteExpiredSessions,
   deleteSession,
 } from "../sessions.ts";
-import { verifyCredentials } from "../workers.ts";
+import { withVerifiedWorker } from "../workers.ts";
 
 // Only the shape: credentials that break the rules are simply wrong.
 const credentialsSchema = z.object({
@@ -23,7 +23,7 @@ const credentialsSchema = z.object({
 });
 
 /** Ends the Session whose cookie the request carries, if there is one. */
-function endCurrentSession(db: Db, req: Request): void {
+function endCurrentSession(db: Queries, req: Request): void {
   const token = readSessionToken(req);
   if (token) {
     deleteSession(db, token);
@@ -63,8 +63,17 @@ export function loginHandler({
       );
       return;
     }
-    const worker = await verifyCredentials(db, credentials.data);
-    if (!worker) {
+    const login = await withVerifiedWorker(
+      db,
+      credentials.data,
+      (tx, worker) => {
+        const loginTime = now();
+        deleteExpiredSessions(tx, loginTime);
+        endCurrentSession(tx, req);
+        return { worker, session: createSession(tx, worker.id, loginTime) };
+      },
+    );
+    if (!login) {
       sendError(
         res,
         401,
@@ -74,14 +83,8 @@ export function loginHandler({
       return;
     }
     attempts.clear(username, ip);
-    const loginTime = now();
-    deleteExpiredSessions(db, loginTime);
-    endCurrentSession(db, req);
-    setSessionCookie(
-      res,
-      createSession(db, worker.id, loginTime),
-      cookieSecure,
-    );
+    const { worker, session } = login;
+    setSessionCookie(res, session, cookieSecure);
     res.json({ username: worker.username, role: worker.role });
   };
 }

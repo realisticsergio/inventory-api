@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { beforeEach, describe, it } from "node:test";
 import { pino } from "pino";
 import request from "supertest";
@@ -11,8 +14,8 @@ import {
   deactivateWorker,
   reactivateWorker,
   resetPassword,
-  verifyCredentials,
   WorkerError,
+  withVerifiedWorker,
 } from "../src/workers.ts";
 
 const PASSWORD = "correct horse battery";
@@ -48,6 +51,17 @@ describe("a Worker's access", () => {
 
   const getMe = (cookie: string) =>
     request(app).get("/auth/me").set("Cookie", cookie);
+
+  /** Resolves to undefined if the login is refused. */
+  const verifyOlena = (action = () => {}) =>
+    withVerifiedWorker(
+      db,
+      { username: "olena", password: PASSWORD },
+      (_tx, worker) => {
+        action();
+        return worker;
+      },
+    );
 
   /** Checks for a `WorkerError` with exactly this message. */
   const workerError = (message: string) => (err: unknown) => {
@@ -122,10 +136,7 @@ describe("a Worker's access", () => {
     });
 
     it("stops a login that was being verified at that moment", async () => {
-      const login = verifyCredentials(db, {
-        username: "olena",
-        password: PASSWORD,
-      });
+      const login = verifyOlena();
       // Not `resetPassword`, which could finish after the verification.
       db.update(workers).set({ passwordHash: "replaced" }).run();
       assert.equal(await login, undefined);
@@ -178,13 +189,41 @@ describe("a Worker's access", () => {
     });
 
     it("stops a login that was being verified at that moment", async () => {
-      const login = verifyCredentials(db, {
-        username: "olena",
-        password: PASSWORD,
-      });
+      const login = verifyOlena();
       deactivateWorker(db, "olena");
       assert.equal(await login, undefined);
     });
+  });
+
+  it("cannot be changed by a command while a login starts a Session", async (t) => {
+    const root = mkdtempSync(join(tmpdir(), "inventory-api-"));
+    const path = join(root, "test.db");
+    db = openDatabase(path);
+    const command = openDatabase(path);
+    t.after(() => {
+      command.$client.close();
+      db.$client.close();
+      rmSync(root, { recursive: true, force: true });
+    });
+    migrateDatabase(db);
+    await createWorker(db, {
+      username: "olena",
+      role: "storekeeper",
+      password: PASSWORD,
+    });
+    // Fail at once instead of waiting for the login to finish.
+    command.$client.pragma("busy_timeout = 0");
+
+    const worker = await verifyOlena(() => {
+      assert.throws(
+        () => deactivateWorker(command, "olena"),
+        /database is locked/,
+      );
+    });
+
+    assert.equal(worker?.username, "olena");
+    deactivateWorker(command, "olena");
+    assert.equal(await verifyOlena(), undefined);
   });
 
   describe("reactivateWorker", () => {

@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { and, eq, gt, lte } from "drizzle-orm";
-import type { Db } from "./db/client.ts";
+import type { Db, Queries } from "./db/client.ts";
 import { sessions, workers } from "./db/schema.ts";
 import { type Worker, workerColumns } from "./workers.ts";
 
@@ -12,7 +12,7 @@ function hashToken(token: string): string {
 }
 
 /** Starts a Session. The returned token cannot be read back later. */
-export function createSession(db: Db, workerId: number, now: number) {
+export function createSession(db: Queries, workerId: number, now: number) {
   const token = randomBytes(TOKEN_BYTES).toString("base64url");
   const expiresAt = new Date(now + SESSION_LIFETIME_MS);
   db.insert(sessions)
@@ -22,14 +22,14 @@ export function createSession(db: Db, workerId: number, now: number) {
 }
 
 /** Ends the Session with this token, if there is one. */
-export function deleteSession(db: Db, token: string): void {
+export function deleteSession(db: Queries, token: string): void {
   db.delete(sessions)
     .where(eq(sessions.tokenHash, hashToken(token)))
     .run();
 }
 
-/** Removes the rows of Sessions that `findSessionWorker` no longer accepts. */
-export function deleteExpiredSessions(db: Db, now: number): void {
+/** Removes the rows of Sessions that have expired. */
+export function deleteExpiredSessions(db: Queries, now: number): void {
   db.delete(sessions)
     .where(lte(sessions.expiresAt, new Date(now)))
     .run();

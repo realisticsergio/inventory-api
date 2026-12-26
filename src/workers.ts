@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
-import type { Db } from "./db/client.ts";
+import type { Db, Queries } from "./db/client.ts";
 import { ROLES, sessions, workers } from "./db/schema.ts";
 import { DUMMY_HASH, hashPassword, verifyPassword } from "./passwords.ts";
 
@@ -75,11 +75,15 @@ export async function createWorker(
   return worker;
 }
 
+type WorkerChanges = Partial<
+  Pick<typeof workers.$inferInsert, "passwordHash" | "role" | "deactivated">
+>;
+
 /** Updates the Worker with this username, or throws a `WorkerError`. */
 function updateWorker(
-  db: Pick<Db, "update">,
+  db: Queries,
   username: string,
-  changes: Partial<typeof workers.$inferInsert>,
+  changes: WorkerChanges,
 ): Worker {
   const worker = db
     .update(workers)
@@ -99,7 +103,7 @@ function updateWorker(
 function updateWorkerAndEndSessions(
   db: Db,
   username: string,
-  changes: Partial<typeof workers.$inferInsert>,
+  changes: WorkerChanges,
 ): Worker {
   return db.transaction((tx) => {
     const worker = updateWorker(tx, username, changes);
@@ -134,7 +138,7 @@ export function deactivateWorker(db: Db, username: string): Worker {
   });
 }
 
-/** Lets a Deactivated Worker log in again, with the password they had. */
+/** Lets a Deactivated Worker log in again, with their current password. */
 export function reactivateWorker(db: Db, username: string): Worker {
   return updateWorker(db, parseInput(usernameSchema, username), {
     deactivated: false,
@@ -142,14 +146,20 @@ export function reactivateWorker(db: Db, username: string): Worker {
 }
 
 /**
- * Returns the Worker with this username and password, if there is one and they
- * are not Deactivated. Takes as long for an unknown username or a Deactivated
- * Worker, so that timing does not reveal who exists.
+ * Runs an action for the Worker with this username and password, and returns
+ * its result. Returns undefined, without running it, if there is no such Worker
+ * or they are Deactivated. Takes as long in those cases as for a wrong password,
+ * so that timing does not reveal who exists.
+ *
+ * The action runs in a transaction that keeps commands from changing the Worker
+ * until it is done, so a Session it starts cannot escape a password reset or
+ * deactivation.
  */
-export async function verifyCredentials(
+export async function withVerifiedWorker<Result>(
   db: Db,
   { username, password }: { username: string; password: string },
-): Promise<Worker | undefined> {
+  action: (tx: Queries, worker: Worker) => Result,
+): Promise<Result | undefined> {
   const parsed = usernameSchema.safeParse(username);
   const found = parsed.success
     ? db.select().from(workers).where(eq(workers.username, parsed.data)).get()
@@ -161,17 +171,23 @@ export async function verifyCredentials(
   if (!found || !matches) {
     return undefined;
   }
-  // Read again: during the verification, a command may have reset the password
-  // or deactivated the Worker, and the login must not outlive that.
-  return db
-    .select(workerColumns)
-    .from(workers)
-    .where(
-      and(
-        eq(workers.id, found.id),
-        eq(workers.passwordHash, found.passwordHash),
-        eq(workers.deactivated, false),
-      ),
-    )
-    .get();
+  return db.transaction(
+    (tx) => {
+      // Read again: the Worker may have changed during the verification.
+      const worker = tx
+        .select(workerColumns)
+        .from(workers)
+        .where(
+          and(
+            eq(workers.id, found.id),
+            eq(workers.passwordHash, found.passwordHash),
+            eq(workers.deactivated, false),
+          ),
+        )
+        .get();
+      return worker && action(tx, worker);
+    },
+    // Takes the write lock before reading, so that the read is up to date.
+    { behavior: "immediate" },
+  );
 }

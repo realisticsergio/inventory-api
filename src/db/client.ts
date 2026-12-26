@@ -8,6 +8,9 @@ const MIGRATIONS_FOLDER = join(import.meta.dirname, "../../drizzle");
 
 export type Db = ReturnType<typeof openDatabase>;
 
+/** What both a database and an open transaction can do. */
+export type Queries = Pick<Db, "select" | "insert" | "update" | "delete">;
+
 export function openDatabase(path: string) {
   if (path !== ":memory:") {
     // better-sqlite3 creates the file but not its parent directory.

@@ -77,7 +77,7 @@ All their Sessions end at once and they can no longer log in. The account is kep
 npm run worker:reactivate olena
 ```
 
-They log in with the password they had before. Their old Sessions do not come back.
+They log in with their current password: the one they had before, unless it was reset in the meantime. Their old Sessions do not come back.
 
 These commands and `worker:reset-password` need no server restart and apply pending migrations first. If the Worker does not exist, or the new password breaks the rules, they explain it, change nothing and exit with a non-zero code.
 
