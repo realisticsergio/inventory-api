@@ -37,6 +37,15 @@ function sendSkuTaken(res: Response, sku: string | undefined): void {
   );
 }
 
+function sendItemHasMovements(res: Response, consequence: string): void {
+  sendError(
+    res,
+    409,
+    "item_has_movements",
+    `The Item has Movements, so ${consequence}.`,
+  );
+}
+
 export function createItemHandler(db: Db): RequestHandler {
   return (req, res) => {
     const input = newItemSchema.safeParse(req.body);
@@ -74,15 +83,6 @@ export function viewItemHandler(db: Db): RequestHandler<{ id: string }> {
     }
     res.json(item);
   };
-}
-
-function sendItemHasMovements(res: Response, consequence: string): void {
-  sendError(
-    res,
-    409,
-    "item_has_movements",
-    `The Item has Movements, so ${consequence}.`,
-  );
 }
 
 export function changeItemHandler(db: Db): RequestHandler<{ id: string }> {

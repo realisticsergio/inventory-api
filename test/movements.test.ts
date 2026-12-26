@@ -5,13 +5,12 @@ import { join } from "node:path";
 import { before, beforeEach, describe, it } from "node:test";
 import type { Express } from "express";
 import { pino } from "pino";
-import type { Response } from "supertest";
 import { createApp } from "../src/app.ts";
 import { type Db, migrateDatabase, openDatabase } from "../src/db/client.ts";
 import { items, MOVEMENT_TYPES, movements } from "../src/db/schema.ts";
 import { createItem } from "../src/items.ts";
 import { recordMovement } from "../src/movements.ts";
-import { addWorker, startSession, withCookie } from "./helpers.ts";
+import { addWorker, assertError, startSession, withCookie } from "./helpers.ts";
 
 const START = Date.parse("2026-12-26T10:15:00.000Z");
 const CABLE = {
@@ -66,12 +65,6 @@ describe("Movements", () => {
 
   const view = async (id = itemId) =>
     (await storekeeper.get(`/items/${id}`).expect(200)).body;
-
-  function assertError(res: Response, status: number, code: string) {
-    assert.equal(res.status, status);
-    assert.equal(res.body.error.code, code);
-    assert.equal(typeof res.body.error.message, "string");
-  }
 
   it("records who made a Receipt and when, for every Role", async () => {
     const workers = [

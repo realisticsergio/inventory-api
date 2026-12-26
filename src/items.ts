@@ -135,11 +135,17 @@ export function changeItem(
   | "sku_taken" {
   return db.transaction(
     (tx) => {
-      const item = findItem(tx, id);
-      if (!item) {
+      const found = selectItems(tx).where(eq(items.id, id)).get();
+      if (!found) {
         return "no_such_item";
       }
-      const { name, sku, unit, minStock } = { ...item, ...changes };
+      const { item, stockThousandths } = found;
+      const {
+        name = item.name,
+        sku = item.sku,
+        unit = item.unit,
+        minStock = fromThousandths(item.minStockThousandths),
+      } = changes;
       if (!fitsUnit(minStock, unit)) {
         return "fractional_min_stock";
       }
@@ -160,7 +166,7 @@ export function changeItem(
         .where(eq(items.id, id))
         .returning()
         .get();
-      return presentItem(row, toThousandths(item.stock));
+      return presentItem(row, stockThousandths);
     },
     // Takes the write lock before reading, so that a simultaneous first
     // Movement cannot slip past the check.

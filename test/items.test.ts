@@ -2,11 +2,10 @@ import assert from "node:assert/strict";
 import { before, beforeEach, describe, it } from "node:test";
 import type { Express } from "express";
 import { pino } from "pino";
-import type { Response } from "supertest";
 import { createApp } from "../src/app.ts";
 import { type Db, migrateDatabase, openDatabase } from "../src/db/client.ts";
 import { items } from "../src/db/schema.ts";
-import { addWorker, startSession, withCookie } from "./helpers.ts";
+import { addWorker, assertError, startSession, withCookie } from "./helpers.ts";
 
 const CABLE = { name: "Copper cable", sku: "CAB-01", unit: "m" };
 
@@ -36,12 +35,6 @@ describe("Items", () => {
 
   const createRaw = (body: string) =>
     admin.post("/items").set("Content-Type", "application/json").send(body);
-
-  function assertError(res: Response, status: number, code: string) {
-    assert.equal(res.status, status);
-    assert.equal(res.body.error.code, code);
-    assert.equal(typeof res.body.error.message, "string");
-  }
 
   it("lets an Admin create an Item that every Worker can view", async () => {
     const created = await create({ minStock: 20 });

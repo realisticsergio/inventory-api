@@ -5,13 +5,12 @@ import { join } from "node:path";
 import { before, beforeEach, describe, it } from "node:test";
 import type { Express } from "express";
 import { pino } from "pino";
-import type { Response } from "supertest";
 import { createApp } from "../src/app.ts";
 import { type Db, migrateDatabase, openDatabase } from "../src/db/client.ts";
 import { items, movements } from "../src/db/schema.ts";
 import { changeItem, createItem, deleteItem } from "../src/items.ts";
 import { recordMovement } from "../src/movements.ts";
-import { addWorker, startSession, withCookie } from "./helpers.ts";
+import { addWorker, assertError, startSession, withCookie } from "./helpers.ts";
 
 const CABLE = { name: "Copper cable", sku: "CAB-01", unit: "m", minStock: 2.5 };
 
@@ -59,12 +58,6 @@ describe("Changing and deleting Items", () => {
         .send({ quantity: 4 })
         .expect(201);
     }
-  }
-
-  function assertError(res: Response, status: number, code: string) {
-    assert.equal(res.status, status);
-    assert.equal(res.body.error.code, code);
-    assert.equal(typeof res.body.error.message, "string");
   }
 
   describe("PATCH /items/:id", () => {

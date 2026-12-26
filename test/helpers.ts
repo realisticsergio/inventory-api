@@ -32,6 +32,13 @@ export function sessionCookie(res: Response): string {
 export const startSession = async (app: Express, username: string) =>
   sessionCookie(await logIn(app, username).expect(200));
 
+/** Checks for an error in the shape that every endpoint shares. */
+export function assertError(res: Response, status: number, code: string) {
+  assert.equal(res.status, status);
+  assert.equal(res.body.error.code, code);
+  assert.equal(typeof res.body.error.message, "string");
+}
+
 /** Sends requests that carry this `Cookie` header. */
 export const withCookie = (app: Express, cookie: string) => ({
   get: (path: string) => request(app).get(path).set("Cookie", cookie),
