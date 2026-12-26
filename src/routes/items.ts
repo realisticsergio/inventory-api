@@ -3,7 +3,11 @@ import type { Db } from "../db/client.ts";
 import { sendError, sendInvalidInput } from "../errors.ts";
 import { createItem, findItem, newItemSchema } from "../items.ts";
 import { currentWorker } from "../middleware/authentication.ts";
-import { newMovementSchema, recordReceipt } from "../movements.ts";
+import {
+  type MovementType,
+  newMovementSchema,
+  recordMovement,
+} from "../movements.ts";
 
 /** Returns undefined for anything but the form in which the API sends ids. */
 function parseId(text: string): number | undefined {
@@ -47,10 +51,12 @@ export function viewItemHandler(db: Db): RequestHandler<{ id: string }> {
   };
 }
 
-export function recordReceiptHandler({
+export function recordMovementHandler({
+  type,
   db,
   now,
 }: {
+  type: MovementType;
   db: Db;
   now: () => number;
 }): RequestHandler<{ id: string }> {
@@ -66,13 +72,29 @@ export function recordReceiptHandler({
       return;
     }
     const worker = currentWorker(res);
-    const result = recordReceipt(db, { itemId, worker, now, ...input.data });
+    const result = recordMovement(db, {
+      type,
+      itemId,
+      worker,
+      now,
+      ...input.data,
+    });
     if (result === "no_such_item") {
       sendNoSuchItem(res);
       return;
     }
     if (result === "fractional_pieces") {
       sendError(res, 400, "invalid_request", "quantity must be whole for pcs.");
+      return;
+    }
+    if ("availableStock" in result) {
+      const { availableStock, unit } = result;
+      sendError(
+        res,
+        409,
+        "insufficient_stock",
+        `The Write-off is larger than Stock. Available: ${availableStock} ${unit}.`,
+      );
       return;
     }
     res.status(201).json(result);

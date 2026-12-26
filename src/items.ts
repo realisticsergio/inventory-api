@@ -1,4 +1,4 @@
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { z } from "zod";
 import type { Queries } from "./db/client.ts";
 import { items, movements, UNITS } from "./db/schema.ts";
@@ -9,6 +9,7 @@ import {
   toThousandths,
 } from "./quantities.ts";
 import { bodySchema } from "./request-body.ts";
+import { stockThousandths } from "./stock.ts";
 
 const NAME_MESSAGE = "name must be text of 1 to 200 characters.";
 const SKU_MESSAGE =
@@ -67,10 +68,7 @@ export function createItem(
 
 export function findItem(db: Queries, id: number): Item | undefined {
   const row = db
-    .select({
-      item: items,
-      stockThousandths: sql<number>`coalesce(sum(${movements.quantityThousandths}), 0)`,
-    })
+    .select({ item: items, stockThousandths })
     .from(items)
     .leftJoin(movements, eq(movements.itemId, items.id))
     .where(eq(items.id, id))

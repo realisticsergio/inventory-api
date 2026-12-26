@@ -11,7 +11,7 @@ import { loginHandler, logoutHandler, meHandler } from "./routes/auth.ts";
 import { healthHandler } from "./routes/health.ts";
 import {
   createItemHandler,
-  recordReceiptHandler,
+  recordMovementHandler,
   viewItemHandler,
 } from "./routes/items.ts";
 
@@ -51,7 +51,16 @@ export function createApp({
   app.post("/auth/logout", logoutHandler({ db, cookieSecure }));
   app.post("/items", requireAdmin, jsonBody, createItemHandler(db));
   app.get("/items/:id", viewItemHandler(db));
-  app.post("/items/:id/receipts", jsonBody, recordReceiptHandler({ db, now }));
+  app.post(
+    "/items/:id/receipts",
+    jsonBody,
+    recordMovementHandler({ type: "receipt", db, now }),
+  );
+  app.post(
+    "/items/:id/write-offs",
+    jsonBody,
+    recordMovementHandler({ type: "write_off", db, now }),
+  );
 
   app.use((_req, res) => {
     sendNoSuchAddress(res);

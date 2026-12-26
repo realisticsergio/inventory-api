@@ -1,7 +1,12 @@
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "./db/client.ts";
-import { items, movements } from "./db/schema.ts";
+import {
+  items,
+  type MOVEMENT_TYPES,
+  movements,
+  type UNITS,
+} from "./db/schema.ts";
 import {
   fitsUnit,
   fromThousandths,
@@ -9,6 +14,7 @@ import {
   toThousandths,
 } from "./quantities.ts";
 import { bodySchema } from "./request-body.ts";
+import { stockThousandths } from "./stock.ts";
 import type { Worker } from "./workers.ts";
 
 const COMMENT_MESSAGE = "comment must be text of at most 500 characters.";
@@ -24,6 +30,8 @@ export const newMovementSchema = bodySchema({
     .nullish()
     .transform((comment) => comment || null),
 });
+
+export type MovementType = (typeof MOVEMENT_TYPES)[number];
 
 export type NewMovement = z.output<typeof newMovementSchema>;
 
@@ -44,23 +52,37 @@ function presentMovement(
 
 export type Movement = ReturnType<typeof presentMovement>;
 
-/** Returns the recorded Receipt, or the reason why nothing was recorded. */
-export function recordReceipt(
+/** Why a Write-off larger than Stock was not recorded. */
+export type InsufficientStock = {
+  availableStock: number;
+  unit: (typeof UNITS)[number];
+};
+
+/** Returns the recorded Movement, or the reason why nothing was recorded. */
+export function recordMovement(
   db: Db,
   {
+    type,
     itemId,
     worker,
     now,
     quantity,
     comment,
-  }: NewMovement & { itemId: number; worker: Worker; now: () => number },
-): Movement | "no_such_item" | "fractional_pieces" {
+  }: NewMovement & {
+    type: MovementType;
+    itemId: number;
+    worker: Worker;
+    now: () => number;
+  },
+): Movement | "no_such_item" | "fractional_pieces" | InsufficientStock {
   return db.transaction(
     (tx) => {
       const item = tx
-        .select({ unit: items.unit })
+        .select({ unit: items.unit, stockThousandths })
         .from(items)
+        .leftJoin(movements, eq(movements.itemId, items.id))
         .where(eq(items.id, itemId))
+        .groupBy(items.id)
         .get();
       if (!item) {
         return "no_such_item";
@@ -68,12 +90,19 @@ export function recordReceipt(
       if (!fitsUnit(quantity, item.unit)) {
         return "fractional_pieces";
       }
+      const quantityThousandths = toThousandths(quantity);
+      if (type === "write_off" && quantityThousandths > item.stockThousandths) {
+        return {
+          availableStock: fromThousandths(item.stockThousandths),
+          unit: item.unit,
+        };
+      }
       const row = tx
         .insert(movements)
         .values({
           itemId,
-          type: "receipt",
-          quantityThousandths: toThousandths(quantity),
+          type,
+          quantityThousandths,
           workerId: worker.id,
           recordedAt: new Date(now()),
           comment,
@@ -82,8 +111,8 @@ export function recordReceipt(
         .get();
       return presentMovement(row, worker.username);
     },
-    // Takes the write lock before reading, so that the Item cannot change or
-    // disappear between the checks and the recording.
+    // Takes the write lock before reading, so that neither the Item nor
+    // its Stock can change between the checks and the recording.
     { behavior: "immediate" },
   );
 }

@@ -1,6 +1,6 @@
 # inventory-api
 
-Backend for tracking stock quantities. Currently it has a health check, login and logout for Workers, commands that manage their accounts, and endpoints to create and view Items and record Receipts.
+Backend for tracking stock quantities. Currently it has a health check, login and logout for Workers, commands that manage their accounts, and endpoints to create and view Items and record Receipts and Write-offs.
 
 ## Setup
 
@@ -158,7 +158,7 @@ Cyrillic and Latin letters that look alike are different characters, so `САВ-
 
 `GET /items/:id` is for every Worker. It returns `200` with the Item in the same shape, or `404` if no Item has this id.
 
-`stock` is the quantity in the warehouse now. It is not stored but calculated from the Item's recorded Receipts, and the sum is exact: 0.1 and 0.2 make 0.3.
+`stock` is the quantity in the warehouse now. It is not stored but calculated as all the Item's Receipts minus all its Write-offs, and the sum is exact: 0.1 and 0.2 make 0.3. It is never negative.
 
 ### Recording a Receipt
 
@@ -184,7 +184,23 @@ Any other field is rejected. The answer is `201` with the recorded Movement, or 
 }
 ```
 
-`recordedAt` is the server's time and `recordedBy` is the username of the Worker who sent the request. A recorded Movement cannot be changed or deleted.
+`recordedAt` is the server's time and `recordedBy` is the username of the Worker who sent the request. A recorded Movement cannot be changed or deleted, see [Correcting a mistake](#correcting-a-mistake).
+
+### Recording a Write-off
+
+A Write-off takes a quantity of an Item out of the warehouse for any reason, including sale and use. Every Worker can record one with `POST /items/:id/write-offs`. The body, its rules and the answer are the same as for a Receipt, except that `type` is `write_off`.
+
+A Write-off may take all of `stock` but not more. A larger one returns `409` with the code `insufficient_stock` and records nothing. The message gives the available quantity. This also holds for Write-offs sent at the same time: together they cannot take more than there is.
+
+### Correcting a mistake
+
+To correct a mistake, record the opposite Movement and say so in its comment, because nothing else marks it as a correction. For example, if a Receipt of 15 was recorded as 150, write off the extra 135:
+
+```json
+{ "quantity": 135, "comment": "Correction: Receipt 7 was 15, not 150" }
+```
+
+In the same way, a Receipt corrects a Write-off that was too large. A correcting Write-off follows the same rules as any other, so it is refused if it is larger than `stock`.
 
 ## Access
 
@@ -213,16 +229,17 @@ Errors have one shape. `code` is stable and meant for programs; `message` is for
 { "error": { "code": "unauthenticated", "message": "A Session is required." } }
 ```
 
-| Status | Code                  | Meaning                                                                   |
-| ------ | --------------------- | ------------------------------------------------------------------------- |
-| `400`  | `invalid_request`     | Malformed JSON, a body over 100 kB, or missing, invalid or unknown fields |
-| `401`  | `invalid_credentials` | Wrong username or password, or a Deactivated Worker                       |
-| `401`  | `unauthenticated`     | The request has no valid Session                                          |
-| `403`  | `forbidden`           | The Worker's Role does not allow this                                     |
-| `404`  | `not_found`           | There is nothing at this address, or no Item with this id                 |
-| `409`  | `sku_taken`           | Another Item already has this SKU, see [SKU rules](#sku-rules)            |
-| `429`  | `too_many_attempts`   | Too many failed logins, see [Login attempt limit](#login-attempt-limit)   |
-| `500`  | `internal_error`      | Unexpected failure; the details are only in the server logs               |
+| Status | Code                  | Meaning                                                                                 |
+| ------ | --------------------- | --------------------------------------------------------------------------------------- |
+| `400`  | `invalid_request`     | Malformed JSON, a body over 100 kB, or missing, invalid or unknown fields               |
+| `401`  | `invalid_credentials` | Wrong username or password, or a Deactivated Worker                                     |
+| `401`  | `unauthenticated`     | The request has no valid Session                                                        |
+| `403`  | `forbidden`           | The Worker's Role does not allow this                                                   |
+| `404`  | `not_found`           | There is nothing at this address, or no Item with this id                               |
+| `409`  | `sku_taken`           | Another Item already has this SKU, see [SKU rules](#sku-rules)                          |
+| `409`  | `insufficient_stock`  | The Write-off is larger than Stock, see [Recording a Write-off](#recording-a-write-off) |
+| `429`  | `too_many_attempts`   | Too many failed logins, see [Login attempt limit](#login-attempt-limit)                 |
+| `500`  | `internal_error`      | Unexpected failure; the details are only in the server logs                             |
 
 The `503` response of `GET /health` is the exception and keeps its own shape.
 

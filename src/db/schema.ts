@@ -34,8 +34,8 @@ export const items = sqliteTable("items", {
   minStockThousandths: integer("min_stock").notNull().default(0),
 });
 
-/** Every type adds to Stock. */
-export const MOVEMENT_TYPES = ["receipt"] as const;
+/** `src/stock.ts` decides how each type changes Stock. */
+export const MOVEMENT_TYPES = ["receipt", "write_off"] as const;
 
 /** Rows are never changed or deleted, see docs/adr/0001-immutable-movements.md. */
 export const movements = sqliteTable(
