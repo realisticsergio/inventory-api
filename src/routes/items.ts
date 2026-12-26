@@ -2,8 +2,12 @@ import type { RequestHandler, Response } from "express";
 import type { Db } from "../db/client.ts";
 import { sendError, sendInvalidInput } from "../errors.ts";
 import {
+  changeItem,
   createItem,
+  deleteItem,
+  FRACTIONAL_MIN_STOCK_MESSAGE,
   findItem,
+  itemChangesSchema,
   itemsQuerySchema,
   listItems,
   newItemSchema,
@@ -24,6 +28,15 @@ function sendNoSuchItem(res: Response): void {
   sendError(res, 404, "not_found", "There is no such Item.");
 }
 
+function sendSkuTaken(res: Response, sku: string | undefined): void {
+  sendError(
+    res,
+    409,
+    "sku_taken",
+    `Another Item already has the SKU "${sku}".`,
+  );
+}
+
 export function createItemHandler(db: Db): RequestHandler {
   return (req, res) => {
     const input = newItemSchema.safeParse(req.body);
@@ -33,12 +46,7 @@ export function createItemHandler(db: Db): RequestHandler {
     }
     const item = createItem(db, input.data);
     if (!item) {
-      sendError(
-        res,
-        409,
-        "sku_taken",
-        `Another Item already has the SKU "${input.data.sku}".`,
-      );
+      sendSkuTaken(res, input.data.sku);
       return;
     }
     res.status(201).json(item);
@@ -65,6 +73,60 @@ export function viewItemHandler(db: Db): RequestHandler<{ id: string }> {
       return;
     }
     res.json(item);
+  };
+}
+
+function sendItemHasMovements(res: Response, consequence: string): void {
+  sendError(
+    res,
+    409,
+    "item_has_movements",
+    `The Item has Movements, so ${consequence}.`,
+  );
+}
+
+export function changeItemHandler(db: Db): RequestHandler<{ id: string }> {
+  return (req, res) => {
+    const input = itemChangesSchema.safeParse(req.body);
+    if (!input.success) {
+      sendInvalidInput(res, input.error);
+      return;
+    }
+    const id = parseId(req.params.id);
+    const result =
+      id === undefined ? "no_such_item" : changeItem(db, id, input.data);
+    switch (result) {
+      case "no_such_item":
+        sendNoSuchItem(res);
+        return;
+      case "fractional_min_stock":
+        sendError(res, 400, "invalid_request", FRACTIONAL_MIN_STOCK_MESSAGE);
+        return;
+      case "item_has_movements":
+        sendItemHasMovements(res, "its Unit cannot change");
+        return;
+      case "sku_taken":
+        sendSkuTaken(res, input.data.sku);
+        return;
+      default:
+        res.json(result);
+    }
+  };
+}
+
+export function deleteItemHandler(db: Db): RequestHandler<{ id: string }> {
+  return (req, res) => {
+    const id = parseId(req.params.id);
+    const refusal = id === undefined ? "no_such_item" : deleteItem(db, id);
+    if (refusal === "no_such_item") {
+      sendNoSuchItem(res);
+      return;
+    }
+    if (refusal === "item_has_movements") {
+      sendItemHasMovements(res, "it cannot be deleted");
+      return;
+    }
+    res.status(204).end();
   };
 }
 

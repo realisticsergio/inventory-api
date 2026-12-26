@@ -1,6 +1,6 @@
-import { eq, gt } from "drizzle-orm";
+import { and, eq, gt, ne } from "drizzle-orm";
 import { z } from "zod";
-import type { Queries } from "./db/client.ts";
+import type { Db, Queries } from "./db/client.ts";
 import { items, movements, UNITS } from "./db/schema.ts";
 import { type PageQuery, pageQuerySchema, toPage } from "./pages.ts";
 import {
@@ -24,8 +24,7 @@ const storedSkuSchema = z
   .string()
   .regex(/^[^\p{Cc}\p{Cs}]{1,64}$/u, SKU_MESSAGE);
 
-/** What an Admin sends to create an Item. */
-export const newItemSchema = bodySchema({
+const itemFields = {
   name: z
     .string(NAME_MESSAGE)
     .trim()
@@ -37,15 +36,35 @@ export const newItemSchema = bodySchema({
     // Checked last, because normalization can change the length.
     .pipe(storedSkuSchema),
   unit: z.enum(UNITS, `unit must be one of ${UNITS.join(", ")}.`),
-  minStock: quantitySchema("minStock", { allowZero: true }).default(0),
+  minStock: quantitySchema("minStock", { allowZero: true }),
+};
+
+export const FRACTIONAL_MIN_STOCK_MESSAGE = "minStock must be whole for pcs.";
+
+/** What an Admin sends to create an Item. */
+export const newItemSchema = bodySchema({
+  ...itemFields,
+  minStock: itemFields.minStock.default(0),
 }).refine(({ minStock, unit }) => fitsUnit(minStock, unit), {
-  error: "minStock must be whole for pcs.",
+  error: FRACTIONAL_MIN_STOCK_MESSAGE,
+});
+
+/** What an Admin sends to change an Item: only the fields to change. */
+export const itemChangesSchema = bodySchema({
+  name: itemFields.name.optional(),
+  sku: itemFields.sku.optional(),
+  unit: itemFields.unit.optional(),
+  minStock: itemFields.minStock.optional(),
+}).refine((changes) => Object.keys(changes).length > 0, {
+  error: "Send at least one field to change.",
 });
 
 /** What a Worker sends to list Items, which are sorted by SKU. */
 export const itemsQuerySchema = pageQuerySchema(storedSkuSchema);
 
 export type NewItem = z.output<typeof newItemSchema>;
+
+export type ItemChanges = z.output<typeof itemChangesSchema>;
 
 /** Converts a stored Item to the form that clients see. */
 function presentItem(row: typeof items.$inferSelect, stockThousandths: number) {
@@ -91,6 +110,80 @@ function selectItems(db: Queries) {
 export function findItem(db: Queries, id: number): Item | undefined {
   const row = selectItems(db).where(eq(items.id, id)).get();
   return row && presentItem(row.item, row.stockThousandths);
+}
+
+function hasMovements(db: Queries, itemId: number): boolean {
+  const movement = db
+    .select({ id: movements.id })
+    .from(movements)
+    .where(eq(movements.itemId, itemId))
+    .limit(1)
+    .get();
+  return movement !== undefined;
+}
+
+/** Returns the changed Item, or the reason why nothing was changed. */
+export function changeItem(
+  db: Db,
+  id: number,
+  changes: ItemChanges,
+):
+  | Item
+  | "no_such_item"
+  | "fractional_min_stock"
+  | "item_has_movements"
+  | "sku_taken" {
+  return db.transaction(
+    (tx) => {
+      const item = findItem(tx, id);
+      if (!item) {
+        return "no_such_item";
+      }
+      const { name, sku, unit, minStock } = { ...item, ...changes };
+      if (!fitsUnit(minStock, unit)) {
+        return "fractional_min_stock";
+      }
+      if (unit !== item.unit && hasMovements(tx, id)) {
+        return "item_has_movements";
+      }
+      const skuOwner = tx
+        .select({ id: items.id })
+        .from(items)
+        .where(and(eq(items.sku, sku), ne(items.id, id)))
+        .get();
+      if (skuOwner) {
+        return "sku_taken";
+      }
+      const row = tx
+        .update(items)
+        .set({ name, sku, unit, minStockThousandths: toThousandths(minStock) })
+        .where(eq(items.id, id))
+        .returning()
+        .get();
+      return presentItem(row, toThousandths(item.stock));
+    },
+    // Takes the write lock before reading, so that a simultaneous first
+    // Movement cannot slip past the check.
+    { behavior: "immediate" },
+  );
+}
+
+/** Returns undefined, or the reason why the Item was not deleted. */
+export function deleteItem(
+  db: Db,
+  id: number,
+): "no_such_item" | "item_has_movements" | undefined {
+  return db.transaction(
+    (tx) => {
+      if (hasMovements(tx, id)) {
+        return "item_has_movements";
+      }
+      const { changes } = tx.delete(items).where(eq(items.id, id)).run();
+      return changes === 0 ? "no_such_item" : undefined;
+    },
+    // Takes the write lock before reading, as in `changeItem`.
+    { behavior: "immediate" },
+  );
 }
 
 export function listItems(

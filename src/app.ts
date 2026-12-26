@@ -10,7 +10,9 @@ import { jsonBody } from "./middleware/json-body.ts";
 import { loginHandler, logoutHandler, meHandler } from "./routes/auth.ts";
 import { healthHandler } from "./routes/health.ts";
 import {
+  changeItemHandler,
   createItemHandler,
+  deleteItemHandler,
   listItemsHandler,
   recordMovementHandler,
   viewItemHandler,
@@ -53,6 +55,8 @@ export function createApp({
   app.post("/items", requireAdmin, jsonBody, createItemHandler(db));
   app.get("/items", listItemsHandler(db));
   app.get("/items/:id", viewItemHandler(db));
+  app.patch("/items/:id", requireAdmin, jsonBody, changeItemHandler(db));
+  app.delete("/items/:id", requireAdmin, deleteItemHandler(db));
   app.post(
     "/items/:id/receipts",
     jsonBody,

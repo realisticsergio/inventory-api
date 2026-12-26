@@ -36,4 +36,6 @@ export const startSession = async (app: Express, username: string) =>
 export const withCookie = (app: Express, cookie: string) => ({
   get: (path: string) => request(app).get(path).set("Cookie", cookie),
   post: (path: string) => request(app).post(path).set("Cookie", cookie),
+  patch: (path: string) => request(app).patch(path).set("Cookie", cookie),
+  delete: (path: string) => request(app).delete(path).set("Cookie", cookie),
 });

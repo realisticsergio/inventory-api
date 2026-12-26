@@ -1,6 +1,6 @@
 # inventory-api
 
-Backend for tracking stock quantities. Currently it has a health check, login and logout for Workers, commands that manage their accounts, and endpoints to create, list and view Items and record Receipts and Write-offs.
+Backend for tracking stock quantities. Currently it has a health check, login and logout for Workers, commands that manage their accounts, and endpoints to create, list, view, change and delete Items and record Receipts and Write-offs.
 
 ## Setup
 
@@ -160,6 +160,29 @@ Cyrillic and Latin letters that look alike are different characters, so `САВ-
 
 `stock` is the quantity in the warehouse now. It is not stored but calculated as all the Item's Receipts minus all its Write-offs, and the sum is exact: 0.1 and 0.2 make 0.3. It is never negative.
 
+### Changing an Item
+
+`PATCH /items/:id` is only for Admins. It takes a JSON body with at least one of `name`, `sku`, `unit` and `minStock`, and leaves the other fields as they are:
+
+```json
+{ "name": "Copper cable, 3-core", "minStock": 30 }
+```
+
+The fields follow the same rules as in [Creating an Item](#creating-an-item), and any other field is rejected. The answer is `200` with the whole Item, including its current `stock`, or `404` if no Item has this id.
+
+- **`name`, `sku` and `minStock`** can change at any time. A SKU that belongs to another Item returns `409` with the code `sku_taken`.
+- **`unit`** can change only while the Item has no Movements, because recorded quantities would lose their meaning. After that, a different Unit returns `409` with the code `item_has_movements`, even if `stock` is zero. Sending the current Unit is always allowed.
+
+The changed Item must be valid as a whole. For example, changing the Unit to `pcs` while `minStock` is 2.5 returns `400`, unless the same request also sends a whole `minStock`.
+
+If any part of a change is refused, nothing changes.
+
+### Deleting an Item
+
+`DELETE /items/:id` is only for Admins and is meant for an Item created by mistake. It returns `204`, or `404` if no Item has this id. The SKU can then be used again, but the `id` cannot.
+
+An Item with Movements cannot be deleted, even if its `stock` is zero, so that its history is never lost. The answer is then `409` with the code `item_has_movements`.
+
 ### Listing Items
 
 `GET /items` is for every Worker. It returns `200` with all Items, including those with zero `stock`, in [pages](#pages):
@@ -260,7 +283,7 @@ By default, every Worker may use a protected endpoint, whatever their Role. To r
 app.post("/items", requireAdmin, jsonBody, createItemHandler(db));
 ```
 
-A Storekeeper then gets `403`, even for a malformed body, and a caller without a Session still gets `401`. `POST /items` is restricted in this way.
+A Storekeeper then gets `403`, even for a malformed body, and a caller without a Session still gets `401`. `POST /items`, `PATCH /items/:id` and `DELETE /items/:id` are restricted in this way.
 
 A public endpoint that reads a body takes `jsonBody` in its own registration, as login does. Any other middleware that reads bodies belongs below `requireSession`, so that callers without a Session get `401` even for a malformed body.
 
@@ -280,6 +303,7 @@ Errors have one shape. `code` is stable and meant for programs; `message` is for
 | `403`  | `forbidden`           | The Worker's Role does not allow this                                                                     |
 | `404`  | `not_found`           | There is nothing at this address, or no Item with this id                                                 |
 | `409`  | `sku_taken`           | Another Item already has this SKU, see [SKU rules](#sku-rules)                                            |
+| `409`  | `item_has_movements`  | The Item has Movements, so it cannot be deleted and its Unit cannot change                                |
 | `409`  | `insufficient_stock`  | The Write-off is larger than Stock, see [Recording a Write-off](#recording-a-write-off)                   |
 | `429`  | `too_many_attempts`   | Too many failed logins, see [Login attempt limit](#login-attempt-limit)                                   |
 | `500`  | `internal_error`      | Unexpected failure; the details are only in the server logs                                               |
