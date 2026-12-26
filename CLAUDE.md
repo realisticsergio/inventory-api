@@ -13,3 +13,19 @@ Default vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-
 ### Domain docs
 
 Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+
+## Workflow
+
+### Ticket review
+
+After `/implement`, the ticket waits for the user's review: leave the changes uncommitted and the issue open, and report what is ready to review. This overrides any commit step in the skill itself.
+
+A ticket is done only once the user explicitly confirms the review ("рев'ю пройдено" / "review passed"). Then:
+
+1. Commit the changes.
+2. Push them to `origin/main`.
+3. Close the issue with a comment saying that the review passed.
+
+### Commits
+
+Write every new commit message in the Conventional Commits format, with the issue number when there is one: `feat: record receipts (#12)`, `docs: ...`.
