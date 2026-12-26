@@ -2,11 +2,13 @@ import { pino } from "pino";
 import { createApp } from "./app.ts";
 import { readConfig } from "./config.ts";
 import { migrateDatabase, openDatabase } from "./db/client.ts";
+import { deleteExpiredSessions } from "./sessions.ts";
 
 const config = readConfig();
 const logger = pino();
 const db = openDatabase(config.DATABASE_PATH);
 migrateDatabase(db);
+deleteExpiredSessions(db, Date.now());
 
 const server = createApp({
   db,

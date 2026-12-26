@@ -1,6 +1,11 @@
-import type { Request, Response } from "express";
+import type { CookieOptions, Request, Response } from "express";
 
 const COOKIE_NAME = "session";
+
+/** Shared, because browsers may ignore a clearing cookie that differs. */
+function cookieAttributes(secure: boolean): CookieOptions {
+  return { httpOnly: true, sameSite: "lax", path: "/", secure };
+}
 
 export function setSessionCookie(
   res: Response,
@@ -8,12 +13,13 @@ export function setSessionCookie(
   secure: boolean,
 ): void {
   res.cookie(COOKIE_NAME, session.token, {
-    httpOnly: true,
-    sameSite: "lax",
-    path: "/",
-    secure,
+    ...cookieAttributes(secure),
     expires: session.expiresAt,
   });
+}
+
+export function clearSessionCookie(res: Response, secure: boolean): void {
+  res.clearCookie(COOKIE_NAME, cookieAttributes(secure));
 }
 
 export function readSessionToken(req: Request): string | undefined {

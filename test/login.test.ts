@@ -11,7 +11,7 @@ import { createWorker } from "../src/workers.ts";
 const PASSWORD = "correct horse battery";
 const LOGIN_TIME = Date.parse("2026-03-01T08:00:00.123Z");
 
-describe("login", () => {
+describe("login and logout", () => {
   let db: Db;
   let now: number;
   let app: ReturnType<typeof createApp>;
@@ -53,6 +53,9 @@ describe("login", () => {
 
   const getMe = (cookie: string) =>
     request(app).get("/auth/me").set("Cookie", cookie);
+
+  const logOut = (cookie: string) =>
+    request(app).post("/auth/logout").set("Cookie", cookie);
 
   it("starts a Session that tells who is logged in", async () => {
     const res = await logIn();
@@ -245,4 +248,100 @@ describe("login", () => {
       assert.equal(res.body.error.code, "unauthenticated");
     });
   }
+
+  it("ends the Session on the server at logout", async () => {
+    const cookie = await startSession();
+    const res = await logOut(cookie);
+    assert.equal(res.status, 204);
+    assert.equal(res.text, "");
+    assert.equal(db.select().from(sessions).all().length, 0);
+    await getMe(cookie).expect(401);
+  });
+
+  it("clears the cookie at logout", async () => {
+    const res = await logOut(await startSession());
+    const [value, ...attributes] = setCookie(res).split("; ");
+    assert.equal(value, "session=");
+    assert.deepEqual(attributes.sort(), [
+      "Expires=Thu, 01 Jan 1970 00:00:00 GMT",
+      "HttpOnly",
+      "Path=/",
+      "SameSite=Lax",
+      "Secure",
+    ]);
+  });
+
+  it("clears the cookie without Secure when it is turned off", async () => {
+    app = buildApp({ cookieSecure: false });
+    const res = await logOut(await startSession());
+    assert.doesNotMatch(setCookie(res), /Secure/i);
+  });
+
+  it("leaves the Worker's other Sessions working at logout", async () => {
+    const phone = await startSession();
+    const computer = await startSession();
+    await logOut(phone).expect(204);
+    await getMe(phone).expect(401);
+    await getMe(computer).expect(200);
+  });
+
+  it("rejects logout without a valid Session", async () => {
+    const expired = await startSession();
+    now = Date.parse("2026-03-08T08:00:00.123Z");
+    for (const cookie of ["", "session=made-up", expired]) {
+      const res = await logOut(cookie);
+      assert.equal(res.status, 401);
+      assert.equal(res.body.error.code, "unauthenticated");
+    }
+  });
+
+  const logInWith = (cookie: string, body?: object) =>
+    logIn(body).set("Cookie", cookie);
+
+  it("replaces the Session that a successful login arrives with", async () => {
+    const old = await startSession();
+    const other = await startSession();
+    const res = await logInWith(old).expect(200);
+    const [replacement = ""] = setCookie(res).split(";");
+    await getMe(old).expect(401);
+    await getMe(replacement).expect(200);
+    await getMe(other).expect(200);
+  });
+
+  it("replaces the Session of another Worker on the same device", async () => {
+    const credentials = { username: "taras", password: PASSWORD };
+    await createWorker(db, { ...credentials, role: "admin" });
+    const old = await startSession();
+    const res = await logInWith(old, credentials).expect(200);
+    const [replacement = ""] = setCookie(res).split(";");
+    await getMe(old).expect(401);
+    const me = await getMe(replacement).expect(200);
+    assert.equal(me.body.username, "taras");
+  });
+
+  it("keeps the Session that a failed login arrives with", async () => {
+    const cookie = await startSession();
+    const wrong = { username: "olena", password: "wrong horse battery" };
+    await logInWith(cookie, wrong).expect(401);
+    await logInWith(cookie, {}).expect(400);
+    await getMe(cookie).expect(200);
+  });
+
+  // Expired Sessions are rejected anyway, so only the table shows this.
+  it("deletes expired Sessions at a successful login only", async () => {
+    const countSessions = () => db.select().from(sessions).all().length;
+    await startSession();
+    now += 1;
+    const valid = await startSession();
+    now = Date.parse("2026-03-08T08:00:00.123Z");
+
+    await logIn({ username: "olena", password: "" }).expect(401);
+    assert.equal(countSessions(), 2);
+    await logIn().expect(200);
+    assert.equal(countSessions(), 2);
+    await getMe(valid).expect(200);
+    now += 1;
+    await logIn().expect(200);
+    assert.equal(countSessions(), 2);
+  });
 });

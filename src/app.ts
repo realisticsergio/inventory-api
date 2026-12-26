@@ -6,7 +6,7 @@ import { sendError } from "./errors.ts";
 import { requireSession } from "./middleware/authentication.ts";
 import { handleError } from "./middleware/error-handler.ts";
 import { jsonBody } from "./middleware/json-body.ts";
-import { loginHandler, meHandler } from "./routes/auth.ts";
+import { loginHandler, logoutHandler, meHandler } from "./routes/auth.ts";
 import { healthHandler } from "./routes/health.ts";
 
 /** Log paths of the headers that carry Session tokens. */
@@ -37,6 +37,7 @@ export function createApp({
   // Everything registered below the guard requires a Session.
   app.use(requireSession(db, now));
   app.get("/auth/me", meHandler);
+  app.post("/auth/logout", logoutHandler({ db, cookieSecure }));
 
   app.use((_req, res) => {
     sendError(res, 404, "not_found", "There is nothing at this address.");

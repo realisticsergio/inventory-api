@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { and, eq, gt } from "drizzle-orm";
+import { and, eq, gt, lte } from "drizzle-orm";
 import type { Db } from "./db/client.ts";
 import { sessions, workers } from "./db/schema.ts";
 import { type Worker, workerColumns } from "./workers.ts";
@@ -19,6 +19,20 @@ export function createSession(db: Db, workerId: number, now: number) {
     .values({ tokenHash: hashToken(token), workerId, expiresAt })
     .run();
   return { token, expiresAt };
+}
+
+/** Ends the Session with this token, if there is one. */
+export function deleteSession(db: Db, token: string): void {
+  db.delete(sessions)
+    .where(eq(sessions.tokenHash, hashToken(token)))
+    .run();
+}
+
+/** Removes the rows of Sessions that `findSessionWorker` no longer accepts. */
+export function deleteExpiredSessions(db: Db, now: number): void {
+  db.delete(sessions)
+    .where(lte(sessions.expiresAt, new Date(now)))
+    .run();
 }
 
 /** Returns the Worker, with their current Role, if the Session is still valid. */

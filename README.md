@@ -1,6 +1,6 @@
 # inventory-api
 
-Backend for tracking stock quantities. Currently it has a health check, login for Workers and a command that creates them.
+Backend for tracking stock quantities. Currently it has a health check, login and logout for Workers and a command that creates them.
 
 ## Setup
 
@@ -54,11 +54,17 @@ It returns `200` and starts a Session:
 { "username": "olena", "role": "admin" }
 ```
 
-The Session is carried in a cookie named `session`, which browsers send back by themselves. It ends exactly seven days after login and is never extended. A Worker can have several Sessions at once, for example on a phone and a computer.
+The Session is carried in a cookie named `session`, which browsers send back by themselves. It ends seven days after login, or sooner at logout, and is never extended. A Worker can have several Sessions at once, for example on a phone and a computer. A successful login that arrives with a valid Session cookie replaces that Session; a failed one leaves it alone.
 
 A wrong password and an unknown username return the same `401`, so that the answer does not reveal who works here.
 
 `GET /auth/me` returns the same `username` and `role` for the current Session. The Role is always the current one, even if it changed after login.
+
+## Logging out
+
+`POST /auth/logout` takes no body. It returns `204`, ends the current Session on the server and clears the cookie, so a copy of the old cookie stops working too. The Worker's other Sessions are not affected. Without a valid Session it returns `401`.
+
+Expired Sessions are deleted from the database at server start and on each successful login.
 
 ## Access
 
