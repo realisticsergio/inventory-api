@@ -157,7 +157,7 @@ describe("Items", () => {
   // Not visible through the API until quantities are summed.
   it("stores Minimum Stock as whole thousandths", async () => {
     await create({ minStock: 1.005 }).expect(201);
-    assert.equal(db.select().from(items).get()?.minStock, 1005);
+    assert.equal(db.select().from(items).get()?.minStockThousandths, 1005);
   });
 
   const invalidFields = {
@@ -173,6 +173,8 @@ describe("Items", () => {
     "a SKU with a tab": { sku: "CAB\t01" },
     "a SKU with a line break": { sku: "CAB\n01" },
     "a SKU with a C1 control character": { sku: "CAB\u008501" },
+    "a name that is not valid Unicode": { name: "Cable \ud800" },
+    "a SKU that is not valid Unicode": { sku: "CAB\ud800" },
     "a missing Unit": { unit: undefined },
     "an unknown Unit": { unit: "box" },
     "a Unit in capitals": { unit: "KG" },

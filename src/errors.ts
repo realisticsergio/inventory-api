@@ -9,3 +9,8 @@ export function sendError(
 ): void {
   res.status(status).json({ error: { code, message } });
 }
+
+/** The answer for an address where there is nothing. */
+export function sendNoSuchAddress(res: Response): void {
+  sendError(res, 404, "not_found", "There is nothing at this address.");
+}

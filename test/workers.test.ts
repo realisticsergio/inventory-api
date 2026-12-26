@@ -4,8 +4,7 @@ import { beforeEach, describe, it } from "node:test";
 import { type Db, migrateDatabase, openDatabase } from "../src/db/client.ts";
 import { workers } from "../src/db/schema.ts";
 import { changeRole, createWorker, WorkerError } from "../src/workers.ts";
-
-const PASSWORD = "correct horse battery";
+import { PASSWORD } from "./helpers.ts";
 
 describe("createWorker", () => {
   let db: Db;

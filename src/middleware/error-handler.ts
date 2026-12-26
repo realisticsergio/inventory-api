@@ -1,5 +1,5 @@
 import type { ErrorRequestHandler } from "express";
-import { sendError } from "../errors.ts";
+import { sendError, sendNoSuchAddress } from "../errors.ts";
 
 /**
  * Logs an unexpected failure and answers without revealing its details. An
@@ -8,7 +8,7 @@ import { sendError } from "../errors.ts";
 export const handleError: ErrorRequestHandler = (err, req, res, next) => {
   if (err instanceof URIError && "status" in err && err.status === 400) {
     // Express could not decode a parameter in the address, such as "%ZZ".
-    sendError(res, 404, "not_found", "There is nothing at this address.");
+    sendNoSuchAddress(res);
     return;
   }
   req.log.error({ err }, "unexpected failure");

@@ -3,7 +3,7 @@ import type { UNITS } from "./db/schema.ts";
 
 /** Quantities are stored as whole thousandths, so that sums are exact. */
 const SCALE = 1000;
-export const MAX_QUANTITY = 1_000_000;
+const MAX_QUANTITY = 1_000_000;
 
 /** Rounds away the floating-point error: 1.005 * 1000 is not quite 1005. */
 export function toThousandths(quantity: number): number {

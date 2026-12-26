@@ -148,7 +148,7 @@ Any other field is rejected, so an attempt to set `stock` is not silently ignore
 
 ### SKU rules
 
-A SKU may contain any characters, including Cyrillic letters and inner spaces, except control characters such as tabs and line breaks. Before it is stored, spaces around it are removed, letters become uppercase and the text is converted to Unicode NFC. The result must be 1 to 64 characters and is what the API returns.
+A SKU may contain any characters, including Cyrillic letters and inner spaces, except control characters such as tabs and line breaks, and text that is not valid Unicode. Before it is stored, spaces around it are removed, letters become uppercase and the text is converted to Unicode NFC. The result must be 1 to 64 characters and is what the API returns.
 
 No two Items may have the same stored SKU: `cab-01` and `CAB-01` are the same, and so are `кабель` and `КАБЕЛЬ`. A SKU that is already taken returns `409` with the code `sku_taken`.
 
@@ -167,7 +167,7 @@ The order of registration in `src/app.ts` decides what is protected:
 - **Protected endpoint**: register it below `requireSession` and above the `404` handler. It needs no check of its own. `currentWorker(res)` tells who is calling.
 - **Public endpoint**: register it above `requireSession`, directly on the app and not through a nested `Router`, which would answer `OPTIONS` requests itself.
 
-Every Worker may use a protected endpoint, whatever their Role. To restrict one to Admins, put `requireAdmin` from `src/middleware/authorization.ts` before its handler, still below `requireSession`:
+By default, every Worker may use a protected endpoint, whatever their Role. To restrict one to Admins, put `requireAdmin` from `src/middleware/authorization.ts` before its handler, still below `requireSession`:
 
 ```ts
 app.post("/items", requireAdmin, jsonBody, createItemHandler(db));

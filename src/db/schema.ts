@@ -31,6 +31,5 @@ export const items = sqliteTable("items", {
   /** Always normalized, so that uniqueness ignores letter case. */
   sku: text().notNull().unique(),
   unit: text({ enum: UNITS }).notNull(),
-  /** Minimum Stock in thousandths of the Unit. */
-  minStock: integer("min_stock").notNull().default(0),
+  minStockThousandths: integer("min_stock").notNull().default(0),
 });

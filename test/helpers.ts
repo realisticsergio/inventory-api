@@ -2,16 +2,13 @@ import assert from "node:assert/strict";
 import type { Express } from "express";
 import request, { type Response } from "supertest";
 import type { Db } from "../src/db/client.ts";
-import { createWorker } from "../src/workers.ts";
+import { createWorker, type Worker } from "../src/workers.ts";
 
 export const PASSWORD = "correct horse battery";
 
 /** Creates a Worker whose password is `PASSWORD`. */
-export const addWorker = (
-  db: Db,
-  username: string,
-  role: "admin" | "storekeeper",
-) => createWorker(db, { username, role, password: PASSWORD });
+export const addWorker = (db: Db, username: string, role: Worker["role"]) =>
+  createWorker(db, { username, role, password: PASSWORD });
 
 /** Sends a login request, by default with the right password. */
 export const logIn = (app: Express, username: string, password = PASSWORD) =>

@@ -10,7 +10,7 @@ import {
   addWorker,
   PASSWORD,
   sessionCookie,
-  setCookieHeader as setCookie,
+  setCookieHeader,
   withCookie,
 } from "./helpers.ts";
 
@@ -180,7 +180,9 @@ describe("login and logout", () => {
   });
 
   it("sets a protected cookie that expires with the Session", async () => {
-    const [value = "", ...attributes] = setCookie(await logIn()).split("; ");
+    const [value = "", ...attributes] = setCookieHeader(await logIn()).split(
+      "; ",
+    );
     // 32 bytes are 43 characters in base64url.
     assert.match(value, /^session=[\w-]{43}$/);
     assert.deepEqual(attributes.sort(), [
@@ -194,7 +196,7 @@ describe("login and logout", () => {
 
   it("leaves out Secure when it is turned off", async () => {
     app = buildApp({ cookieSecure: false });
-    assert.doesNotMatch(setCookie(await logIn()), /Secure/i);
+    assert.doesNotMatch(setCookieHeader(await logIn()), /Secure/i);
   });
 
   it("stores only the SHA-256 hash of the token", async () => {
@@ -247,7 +249,7 @@ describe("login and logout", () => {
 
   it("clears the cookie at logout", async () => {
     const res = await logOut(await startSession());
-    const [value, ...attributes] = setCookie(res).split("; ");
+    const [value, ...attributes] = setCookieHeader(res).split("; ");
     assert.equal(value, "session=");
     assert.deepEqual(attributes.sort(), [
       "Expires=Thu, 01 Jan 1970 00:00:00 GMT",
@@ -261,7 +263,7 @@ describe("login and logout", () => {
   it("clears the cookie without Secure when it is turned off", async () => {
     app = buildApp({ cookieSecure: false });
     const res = await logOut(await startSession());
-    assert.doesNotMatch(setCookie(res), /Secure/i);
+    assert.doesNotMatch(setCookieHeader(res), /Secure/i);
   });
 
   it("leaves the Worker's other Sessions working at logout", async () => {

@@ -2,7 +2,7 @@ import express, { type Express } from "express";
 import type { Logger } from "pino";
 import { pinoHttp } from "pino-http";
 import type { Db } from "./db/client.ts";
-import { sendError } from "./errors.ts";
+import { sendNoSuchAddress } from "./errors.ts";
 import { requireSession } from "./middleware/authentication.ts";
 import { requireAdmin } from "./middleware/authorization.ts";
 import { handleError } from "./middleware/error-handler.ts";
@@ -49,7 +49,7 @@ export function createApp({
   app.get("/items/:id", viewItemHandler(db));
 
   app.use((_req, res) => {
-    sendError(res, 404, "not_found", "There is nothing at this address.");
+    sendNoSuchAddress(res);
   });
 
   // Keep this last: Express only passes on errors from handlers above it.
