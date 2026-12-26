@@ -9,6 +9,11 @@ const configSchema = z.object({
     .default(3000),
   HOST: z.string().trim().min(1).default("127.0.0.1"),
   DATABASE_PATH: z.string().trim().min(1).default("./data/inventory.db"),
+  // Not coerced to a boolean, which would read the text "false" as true.
+  COOKIE_SECURE: z
+    .enum(["true", "false"])
+    .transform((value) => value === "true")
+    .default(true),
 });
 
 export type Config = z.infer<typeof configSchema>;

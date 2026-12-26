@@ -10,3 +10,12 @@ export const workers = sqliteTable("workers", {
   passwordHash: text("password_hash").notNull(),
   role: text({ enum: ROLES }).notNull(),
 });
+
+export const sessions = sqliteTable("sessions", {
+  /** SHA-256 of the token, in hex. The token itself is never stored. */
+  tokenHash: text("token_hash").primaryKey(),
+  workerId: integer("worker_id")
+    .notNull()
+    .references(() => workers.id),
+  expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+});

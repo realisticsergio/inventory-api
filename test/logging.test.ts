@@ -7,6 +7,7 @@ import { type LoggerOptions, pino } from "pino";
 import request from "supertest";
 import { createApp } from "../src/app.ts";
 import { type Db, migrateDatabase, openDatabase } from "../src/db/client.ts";
+import { createWorker } from "../src/workers.ts";
 
 /** A logger whose output can be read back, one line at a time. */
 function captureLogs(options: LoggerOptions = {}) {
@@ -55,9 +56,38 @@ describe("logging", () => {
     assert.equal(logged.err.message, "internal detail");
   });
 
+  it("logs neither the password nor the token at login", async () => {
+    const password = "correct horse battery";
+    await createWorker(db, { username: "olena", role: "admin", password });
+    const { logger, nextLine } = captureLogs();
+    const app = createApp({ db, logger });
+
+    const login = await request(app)
+      .post("/auth/login")
+      .send({ username: "olena", password })
+      .expect(200);
+    const [cookie = ""] = login.get("Set-Cookie")?.[0]?.split(";") ?? [];
+    const token = cookie.replace("session=", "");
+    assert.ok(token);
+    await request(app).get("/auth/me").set("Cookie", cookie).expect(200);
+    // Broken JSON: the parser's error carries the raw body.
+    await request(app)
+      .post("/auth/login")
+      .set("Content-Type", "application/json")
+      .send(`{"username":"olena","password":"${password}"`)
+      .expect(400);
+
+    for (const url of ["/auth/login", "/auth/me", "/auth/login"]) {
+      const line = await nextLine();
+      assert.equal(JSON.parse(line).req.url, url);
+      assert.ok(!line.includes(password));
+      assert.ok(!line.includes(token));
+    }
+  });
+
   it("redacts the cookie and set-cookie headers", async () => {
     const { logger, nextLine } = captureLogs();
-    // No endpoint sets a cookie yet, so set one in front of the real app.
+    // Set a cookie with a known value in front of the real app.
     const app = express();
     app.use((_req, res, next) => {
       res.setHeader("Set-Cookie", "session=response-secret; HttpOnly");

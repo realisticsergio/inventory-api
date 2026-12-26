@@ -31,6 +31,11 @@ describe("default protection", () => {
     assertUnauthenticated(await request(buildApp()).options("/health"));
   });
 
+  it("rejects other methods on the login address", async () => {
+    assertUnauthenticated(await request(buildApp()).get("/auth/login"));
+    assertUnauthenticated(await request(buildApp()).options("/auth/login"));
+  });
+
   it("rejects a malformed body before parsing it", async () => {
     const res = await request(buildApp())
       .post("/unknown")

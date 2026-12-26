@@ -8,20 +8,20 @@ const logger = pino();
 const db = openDatabase(config.DATABASE_PATH);
 migrateDatabase(db);
 
-const server = createApp({ db, logger }).listen(
-  config.PORT,
-  config.HOST,
-  (err) => {
-    // Express 5 reports listen failures (such as a port in use) here.
-    if (err) {
-      logger.fatal({ err }, "could not start server");
-      process.exitCode = 1;
-      db.$client.close();
-      return;
-    }
-    logger.info({ host: config.HOST, port: config.PORT }, "server listening");
-  },
-);
+const server = createApp({
+  db,
+  logger,
+  cookieSecure: config.COOKIE_SECURE,
+}).listen(config.PORT, config.HOST, (err) => {
+  // Express 5 reports listen failures (such as a port in use) here.
+  if (err) {
+    logger.fatal({ err }, "could not start server");
+    process.exitCode = 1;
+    db.$client.close();
+    return;
+  }
+  logger.info({ host: config.HOST, port: config.PORT }, "server listening");
+});
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, () => {

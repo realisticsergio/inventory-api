@@ -8,12 +8,22 @@ describe("loadConfig", () => {
       PORT: 3000,
       HOST: "127.0.0.1",
       DATABASE_PATH: "./data/inventory.db",
+      COOKIE_SECURE: true,
     });
   });
 
   it("reads values from the environment", () => {
     const env = { PORT: "8080", HOST: "0.0.0.0", DATABASE_PATH: "/tmp/x.db" };
-    assert.deepEqual(loadConfig(env), { ...env, PORT: 8080 });
+    assert.deepEqual(loadConfig(env), {
+      ...env,
+      PORT: 8080,
+      COOKIE_SECURE: true,
+    });
+  });
+
+  it("reads COOKIE_SECURE as text", () => {
+    assert.equal(loadConfig({ COOKIE_SECURE: "false" }).COOKIE_SECURE, false);
+    assert.equal(loadConfig({ COOKIE_SECURE: "true" }).COOKIE_SECURE, true);
   });
 
   const invalid = [
@@ -24,6 +34,8 @@ describe("loadConfig", () => {
     { PORT: "80.5" },
     { HOST: "" },
     { DATABASE_PATH: "" },
+    { COOKIE_SECURE: "" },
+    { COOKIE_SECURE: "no" },
   ];
   for (const env of invalid) {
     it(`rejects ${JSON.stringify(env)}`, () => {

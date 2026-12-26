@@ -1,0 +1,45 @@
+import { createHash, randomBytes } from "node:crypto";
+import { and, eq, gt } from "drizzle-orm";
+import type { Db } from "./db/client.ts";
+import { sessions, workers } from "./db/schema.ts";
+import type { Worker } from "./workers.ts";
+
+const SESSION_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
+const TOKEN_BYTES = 32;
+
+function hashToken(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+/** Starts a Session. The returned token cannot be read back later. */
+export function createSession(db: Db, workerId: number, now: number) {
+  const token = randomBytes(TOKEN_BYTES).toString("base64url");
+  const expiresAt = new Date(now + SESSION_LIFETIME_MS);
+  db.insert(sessions)
+    .values({ tokenHash: hashToken(token), workerId, expiresAt })
+    .run();
+  return { token, expiresAt };
+}
+
+/** Returns the Worker, with their current Role, if the Session is still valid. */
+export function findSessionWorker(
+  db: Db,
+  token: string,
+  now: number,
+): Worker | undefined {
+  return db
+    .select({
+      id: workers.id,
+      username: workers.username,
+      role: workers.role,
+    })
+    .from(sessions)
+    .innerJoin(workers, eq(workers.id, sessions.workerId))
+    .where(
+      and(
+        eq(sessions.tokenHash, hashToken(token)),
+        gt(sessions.expiresAt, new Date(now)),
+      ),
+    )
+    .get();
+}

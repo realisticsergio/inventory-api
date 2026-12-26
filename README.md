@@ -1,6 +1,6 @@
 # inventory-api
 
-Backend for tracking stock quantities. Currently it has `GET /health` and a command that creates Workers.
+Backend for tracking stock quantities. Currently it has a health check, login for Workers and a command that creates them.
 
 ## Setup
 
@@ -14,6 +14,15 @@ npm run dev
 `GET http://127.0.0.1:3000/health` returns `200 {"status":"ok"}`, or `503 {"status":"error"}` if the database does not answer.
 
 To override the default settings, copy `.env.example` to `.env`.
+
+| Setting         | Default               | Meaning                                                                    |
+| --------------- | --------------------- | -------------------------------------------------------------------------- |
+| `PORT`          | `3000`                | Port to listen on                                                          |
+| `HOST`          | `127.0.0.1`           | Address to listen on                                                       |
+| `DATABASE_PATH` | `./data/inventory.db` | SQLite database file, created if missing                                   |
+| `COOKIE_SECURE` | `true`                | `true` or `false`: whether clients send the Session cookie only over HTTPS |
+
+Set `COOKIE_SECURE=false` only for local work over plain HTTP, if your client then does not send the cookie back.
 
 ## Creating Workers
 
@@ -31,16 +40,36 @@ The password is asked for at a hidden prompt, so this needs an interactive termi
 
 If something is wrong, the command explains it, creates nothing and exits with a non-zero code.
 
+## Logging in
+
+`POST /auth/login` takes a JSON body with `username` and `password`. Letter case in the username does not matter.
+
+```json
+{ "username": "olena", "password": "correct horse battery" }
+```
+
+It returns `200` and starts a Session:
+
+```json
+{ "username": "olena", "role": "admin" }
+```
+
+The Session is carried in a cookie named `session`, which browsers send back by themselves. It ends exactly seven days after login and is never extended. A Worker can have several Sessions at once, for example on a phone and a computer.
+
+A wrong password and an unknown username return the same `401`, so that the answer does not reveal who works here.
+
+`GET /auth/me` returns the same `username` and `role` for the current Session. The Role is always the current one, even if it changed after login.
+
 ## Access
 
-Every address except `GET /health` requires a Session and otherwise returns `401`, whether or not the address exists. Logging in is not available yet, so for now this applies to every caller.
+Every address except `GET /health` and `POST /auth/login` requires a Session. Without one it returns `401`, whether or not the address exists. With one, an unknown address returns `404`.
 
 The order of registration in `src/app.ts` decides what is protected:
 
-- **Protected endpoint**: register it below `requireSession` and above `handleError`. It needs no check of its own.
+- **Protected endpoint**: register it below `requireSession` and above the `404` handler. It needs no check of its own. `currentWorker(res)` tells who is calling.
 - **Public endpoint**: register it above `requireSession`, directly on the app and not through a nested `Router`, which would answer `OPTIONS` requests itself.
 
-Middleware that reads request bodies belongs below `requireSession`, so that callers without a Session get `401` even for a malformed body.
+A public endpoint that reads a body gets its own parser, as login does. Any other middleware that reads bodies belongs below `requireSession`, so that callers without a Session get `401` even for a malformed body.
 
 ## Errors
 
@@ -50,10 +79,13 @@ Errors have one shape. `code` is stable and meant for programs; `message` is for
 { "error": { "code": "unauthenticated", "message": "A Session is required." } }
 ```
 
-| Status | Code              | Meaning                                                     |
-| ------ | ----------------- | ----------------------------------------------------------- |
-| `401`  | `unauthenticated` | The request has no valid Session                            |
-| `500`  | `internal_error`  | Unexpected failure; the details are only in the server logs |
+| Status | Code                  | Meaning                                                     |
+| ------ | --------------------- | ----------------------------------------------------------- |
+| `400`  | `invalid_request`     | Malformed JSON, or fields that are missing or not text      |
+| `401`  | `invalid_credentials` | Login with a wrong username or password                     |
+| `401`  | `unauthenticated`     | The request has no valid Session                            |
+| `404`  | `not_found`           | There is nothing at this address                            |
+| `500`  | `internal_error`      | Unexpected failure; the details are only in the server logs |
 
 The `503` response of `GET /health` is the exception and keeps its own shape.
 
