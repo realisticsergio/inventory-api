@@ -134,21 +134,28 @@ describe("List of an Item's Movements", () => {
   it("divides the list into pages without gaps or repeats", async () => {
     const other = addItem("CAB-02");
     const recorded: number[] = [];
-    for (let n = 0; n < 4; n++) {
+    for (let n = 0; n < 6; n++) {
       recorded.push((await record("receipts", { quantity: 1 })).id);
       await record("receipts", { quantity: 1 }, { id: other });
     }
-    const [a, b, c, d] = recorded;
+    const [a, b, c, d, e, f] = recorded;
 
     const first = await list({ limit: 2 }).expect(200);
-    assert.deepEqual(idsOf(first.body), [d, c]);
+    assert.deepEqual(idsOf(first.body), [f, e]);
     // Recorded while the client is reading pages.
     await record("write-offs", { quantity: 1 });
-    const { nextCursor: cursor } = first.body;
-    const second = await list({ limit: 2, cursor }).expect(200);
+    const second = await list({
+      limit: 2,
+      cursor: first.body.nextCursor,
+    }).expect(200);
+    assert.deepEqual(idsOf(second.body), [d, c]);
+    const third = await list({
+      limit: 2,
+      cursor: second.body.nextCursor,
+    }).expect(200);
     // The last page is exactly full.
-    assert.deepEqual(idsOf(second.body), [b, a]);
-    assert.equal(second.body.nextCursor, null);
+    assert.deepEqual(idsOf(third.body), [b, a]);
+    assert.equal(third.body.nextCursor, null);
   });
 
   it("returns 50 Movements by default and up to 200 on request", async () => {

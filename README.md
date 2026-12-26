@@ -298,7 +298,7 @@ In the same way, a Receipt corrects a Write-off that was too large. A correcting
 
 Each Movement has the same shape as when it was recorded. If the Item has no Movements, `movements` is empty. `recordedBy` names the Worker even after they are Deactivated.
 
-The most recently recorded Movement comes first. The order is by `id`, not by `recordedAt`, because times can coincide. Movements recorded while a client is reading pages cause no gaps or repeats in the remaining pages; to see them, start again without a `cursor`.
+The most recently recorded Movement comes first. The order is by `id`, not by `recordedAt`, because times can coincide, or go back if the server's clock is corrected. Movements recorded while a client is reading pages cause no gaps or repeats in the remaining pages; to see them, start again without a `cursor`.
 
 ## Access
 
