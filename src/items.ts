@@ -16,8 +16,10 @@ const NAME_MESSAGE = "name must be text of 1 to 200 characters.";
 const SKU_MESSAGE =
   "sku must be text of 1 to 64 characters, without control characters.";
 
-// Both patterns refuse \p{Cs}, half of a character: SQLite cannot store it.
+// The patterns of the SKU and the name refuse \p{Cs}, half of a character:
+// SQLite cannot store it.
 
+/** A SKU in the form in which it is stored. */
 const storedSkuSchema = z
   .string()
   .regex(/^[^\p{Cc}\p{Cs}]{1,64}$/u, SKU_MESSAGE);

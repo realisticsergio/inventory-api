@@ -26,11 +26,11 @@ export function pageQuerySchema<Position>(
       .string(LIMIT_MESSAGE)
       .regex(/^[1-9]\d*$/, LIMIT_MESSAGE)
       .transform(Number)
-      .pipe(z.number().max(MAX_LIMIT, LIMIT_MESSAGE))
+      .pipe(z.number(LIMIT_MESSAGE).max(MAX_LIMIT, LIMIT_MESSAGE))
       .default(DEFAULT_LIMIT),
     cursor: z
       .string(CURSOR_MESSAGE)
-      // Decoding skips what it does not understand instead of failing.
+      // Decoding skips or replaces what is invalid instead of failing.
       .refine(
         (cursor) => encodeCursor(decodeCursor(cursor)) === cursor,
         CURSOR_MESSAGE,
@@ -47,7 +47,9 @@ export function pageQuerySchema<Position>(
   });
 }
 
-export type PageQuery<Position> = { limit: number; cursor?: Position };
+export type PageQuery<Position> = z.output<
+  ReturnType<typeof pageQuerySchema<Position>>
+>;
 
 /**
  * Makes a page from the rows after the cursor. Select `limit + 1` of them:

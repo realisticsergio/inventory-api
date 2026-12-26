@@ -41,6 +41,23 @@ describe("List of Items", () => {
   const record = (id: number, type: string, quantity: number) =>
     storekeeper.post(`/items/${id}/${type}`).send({ quantity }).expect(201);
 
+  const skusOf = (body: { items: { sku: string }[] }) =>
+    body.items.map((item) => item.sku);
+
+  /** Reads every page and returns the SKUs in each. */
+  async function readPages(limit: number): Promise<string[][]> {
+    const pages: string[][] = [];
+    let cursor: string | null = null;
+    do {
+      const query: object = cursor === null ? { limit } : { limit, cursor };
+      const { body } = await storekeeper.get("/items").query(query).expect(200);
+      pages.push(skusOf(body));
+      cursor = body.nextCursor;
+      assert.ok(pages.length < 10, "expected the pages to end");
+    } while (cursor !== null);
+    return pages;
+  }
+
   it("shows every Worker all Items as when viewed alone", async () => {
     const inStock = await addItem("A", 12);
     await record(inStock, "receipts", 10);
@@ -71,23 +88,6 @@ describe("List of Items", () => {
       }
     }
   });
-
-  const skusOf = (body: { items: { sku: string }[] }) =>
-    body.items.map((item) => item.sku);
-
-  /** Reads every page and returns the SKUs in each. */
-  async function readPages(limit: number): Promise<string[][]> {
-    const pages: string[][] = [];
-    let cursor: string | null = null;
-    do {
-      const query: object = cursor === null ? { limit } : { limit, cursor };
-      const { body } = await storekeeper.get("/items").query(query).expect(200);
-      pages.push(skusOf(body));
-      cursor = body.nextCursor;
-      assert.ok(pages.length < 10, "expected the pages to end");
-    } while (cursor !== null);
-    return pages;
-  }
 
   it("returns an empty list if there are no Items", async () => {
     const { body } = await storekeeper.get("/items").expect(200);
@@ -154,16 +154,17 @@ describe("List of Items", () => {
     }
   });
 
-  // Cursors are base64url, so each of these fails for a different reason.
   const invalidQueries = {
     "an empty limit": "limit=",
     "a limit of 0": "limit=0",
     "a limit of 201": "limit=201",
+    "a limit too large for a number": `limit=${"9".repeat(400)}`,
     "a negative limit": "limit=-1",
     "a fractional limit": "limit=1.5",
     "a limit that is not a number": "limit=abc",
     "a limit in another notation": "limit=1e2",
     "a repeated limit": "limit=1&limit=2",
+    // Cursors are base64url: "QQ" stands for the SKU "A".
     "an empty cursor": "cursor=",
     "a cursor with other characters": "cursor=QQ!",
     "a cursor that is not valid Unicode": "cursor=_w",
