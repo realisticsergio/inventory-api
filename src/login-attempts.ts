@@ -5,7 +5,7 @@ const WINDOW_MS = 15 * 60 * 1000;
 
 /** Counts login attempts per username and IP address, in memory only. */
 export class LoginAttempts {
-  /** In order of `endsAt`, because every window has the same length. */
+  /** In order of `endsAt`, unless the clock was set back. */
   readonly #windows = new Map<string, { count: number; endsAt: number }>();
 
   /**
@@ -16,7 +16,9 @@ export class LoginAttempts {
     this.#evictExpired(now);
     const key = attemptKey(username, ip);
     const window = this.#windows.get(key);
-    if (!window) {
+    // Eviction can miss an expired window if the clock was set back.
+    if (!window || window.endsAt <= now) {
+      this.#windows.delete(key); // So that the new one goes to the end.
       this.#windows.set(key, { count: 1, endsAt: now + WINDOW_MS });
       return true;
     }
@@ -32,6 +34,7 @@ export class LoginAttempts {
     this.#windows.delete(attemptKey(username, ip));
   }
 
+  /** Stops at the first window still open, to stay fast with many entries. */
   #evictExpired(now: number): void {
     for (const [key, { endsAt }] of this.#windows) {
       if (endsAt > now) {

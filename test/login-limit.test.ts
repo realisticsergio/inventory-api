@@ -126,28 +126,38 @@ describe("login attempt limit", () => {
     assert.ok((await timeFailure(429)) < verified / 4);
   });
 
+  /** Fails 5 times, each with the header that `forwardedFor` returns. */
+  async function failForwarded(forwardedFor: (attempt: number) => string) {
+    for (let i = 0; i < 5; i++) {
+      await fail().set("X-Forwarded-For", forwardedFor(i)).expect(401);
+    }
+  }
+
   it("counts each IP address behind a proxy separately", async () => {
     app = buildApp({ trustProxy: 1 });
-    for (let i = 0; i < 5; i++) {
-      await fail().set("X-Forwarded-For", "203.0.113.1").expect(401);
-    }
+    await failForwarded(() => "203.0.113.1");
     await logIn().set("X-Forwarded-For", "203.0.113.1").expect(429);
     await logIn().set("X-Forwarded-For", "203.0.113.2").expect(200);
   });
 
   it("ignores X-Forwarded-For without a proxy", async () => {
-    for (let i = 0; i < 5; i++) {
-      await fail().set("X-Forwarded-For", `198.51.100.${i}`).expect(401);
-    }
+    await failForwarded((i) => `198.51.100.${i}`);
     await logIn().set("X-Forwarded-For", "198.51.100.9").expect(429);
   });
 
   it("ignores forged addresses in front of the one the proxy adds", async () => {
     app = buildApp({ trustProxy: 1 });
     const forge = (i: number) => `198.51.100.${i}, 203.0.113.1`;
-    for (let i = 0; i < 5; i++) {
-      await fail().set("X-Forwarded-For", forge(i)).expect(401);
-    }
+    await failForwarded(forge);
     await logIn().set("X-Forwarded-For", forge(9)).expect(429);
+  });
+
+  it("ends the window on time after the clock was set back", async () => {
+    now = WINDOW_END;
+    await failTimes(1, "taras");
+    now = FIRST_FAILURE;
+    await failTimes(5);
+    now = WINDOW_END;
+    await logIn().expect(200);
   });
 });
