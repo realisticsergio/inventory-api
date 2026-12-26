@@ -7,9 +7,8 @@ import { createApp } from "../src/app.ts";
 import { type Db, migrateDatabase, openDatabase } from "../src/db/client.ts";
 import { requireSession } from "../src/middleware/authentication.ts";
 import { requireAdmin } from "../src/middleware/authorization.ts";
-import { changeRole, createWorker } from "../src/workers.ts";
-
-const PASSWORD = "correct horse battery";
+import { changeRole } from "../src/workers.ts";
+import { addWorker, startSession, withCookie } from "./helpers.ts";
 
 describe("Roles", () => {
   let db: Db;
@@ -18,16 +17,8 @@ describe("Roles", () => {
   beforeEach(async () => {
     db = openDatabase(":memory:");
     migrateDatabase(db);
-    await createWorker(db, {
-      username: "olena",
-      role: "admin",
-      password: PASSWORD,
-    });
-    await createWorker(db, {
-      username: "taras",
-      role: "storekeeper",
-      password: PASSWORD,
-    });
+    await addWorker(db, "olena", "admin");
+    await addWorker(db, "taras", "storekeeper");
 
     // The real app ends with a 404 handler, so the test routes go before it.
     const ok: RequestHandler = (_req, res) => {
@@ -40,20 +31,10 @@ describe("Roles", () => {
     app.use(createApp({ db, logger: pino({ enabled: false }) }));
   });
 
-  /** Logs in and returns the `Cookie` header a browser would send back. */
-  const logIn = async (username: string) => {
-    const res = await request(app)
-      .post("/auth/login")
-      .send({ username, password: PASSWORD })
-      .expect(200);
-    const header = res.get("Set-Cookie")?.[0];
-    assert.ok(header, "expected a Set-Cookie header");
-    const [cookie = ""] = header.split(";");
-    return cookie;
-  };
+  const logIn = (username: string) => startSession(app, username);
 
   const get = (path: string, cookie: string) =>
-    request(app).get(path).set("Cookie", cookie);
+    withCookie(app, cookie).get(path);
 
   it("lets an Admin through to a restricted endpoint", async () => {
     const res = await get("/admins-only", await logIn("olena"));

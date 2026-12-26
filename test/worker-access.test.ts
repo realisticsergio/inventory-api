@@ -4,21 +4,25 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, it } from "node:test";
 import { pino } from "pino";
-import request from "supertest";
 import { createApp } from "../src/app.ts";
 import { type Db, migrateDatabase, openDatabase } from "../src/db/client.ts";
 import { workers } from "../src/db/schema.ts";
 import { createSession } from "../src/sessions.ts";
 import {
-  createWorker,
   deactivateWorker,
   reactivateWorker,
   resetPassword,
   WorkerError,
   withVerifiedWorker,
 } from "../src/workers.ts";
+import {
+  addWorker,
+  logIn as logInAs,
+  PASSWORD,
+  startSession as startSessionAs,
+  withCookie,
+} from "./helpers.ts";
 
-const PASSWORD = "correct horse battery";
 const NEW_PASSWORD = "another horse battery";
 
 describe("a Worker's access", () => {
@@ -30,27 +34,16 @@ describe("a Worker's access", () => {
     migrateDatabase(db);
     app = createApp({ db, logger: pino({ enabled: false }) });
     for (const username of ["olena", "taras"]) {
-      await createWorker(db, {
-        username,
-        role: "storekeeper",
-        password: PASSWORD,
-      });
+      await addWorker(db, username, "storekeeper");
     }
   });
 
   const logIn = (username: string, password = PASSWORD) =>
-    request(app).post("/auth/login").send({ username, password });
+    logInAs(app, username, password);
 
-  /** Logs in and returns the `Cookie` header a browser would send back. */
-  const startSession = async (username: string) => {
-    const res = await logIn(username).expect(200);
-    const [cookie = ""] = res.get("Set-Cookie")?.[0]?.split(";") ?? [];
-    assert.match(cookie, /^session=./);
-    return cookie;
-  };
+  const startSession = (username: string) => startSessionAs(app, username);
 
-  const getMe = (cookie: string) =>
-    request(app).get("/auth/me").set("Cookie", cookie);
+  const getMe = (cookie: string) => withCookie(app, cookie).get("/auth/me");
 
   /** Resolves to undefined if the login is refused. */
   const verifyOlena = (action = () => {}) =>
@@ -206,11 +199,7 @@ describe("a Worker's access", () => {
       rmSync(root, { recursive: true, force: true });
     });
     migrateDatabase(db);
-    await createWorker(db, {
-      username: "olena",
-      role: "storekeeper",
-      password: PASSWORD,
-    });
+    await addWorker(db, "olena", "storekeeper");
     // Fail at once instead of waiting for the login to finish.
     command.$client.pragma("busy_timeout = 0");
 

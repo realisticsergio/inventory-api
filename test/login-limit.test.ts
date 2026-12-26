@@ -1,12 +1,10 @@
 import assert from "node:assert/strict";
 import { beforeEach, describe, it } from "node:test";
 import { pino } from "pino";
-import request from "supertest";
 import { createApp } from "../src/app.ts";
 import { type Db, migrateDatabase, openDatabase } from "../src/db/client.ts";
-import { createWorker } from "../src/workers.ts";
+import { addWorker, logIn as logInAs, PASSWORD } from "./helpers.ts";
 
-const PASSWORD = "correct horse battery";
 const WRONG_PASSWORD = "wrong horse battery";
 const FIRST_FAILURE = Date.parse("2026-03-01T08:00:00.000Z");
 /** When a window that started at `FIRST_FAILURE` ends. */
@@ -22,11 +20,7 @@ describe("login attempt limit", () => {
     migrateDatabase(db);
     now = FIRST_FAILURE;
     app = buildApp();
-    await createWorker(db, {
-      username: "olena",
-      role: "storekeeper",
-      password: PASSWORD,
-    });
+    await addWorker(db, "olena", "storekeeper");
   });
 
   const buildApp = (options: { trustProxy?: number } = {}) =>
@@ -38,7 +32,7 @@ describe("login attempt limit", () => {
     });
 
   const logIn = ({ username = "olena", password = PASSWORD } = {}) =>
-    request(app).post("/auth/login").send({ username, password });
+    logInAs(app, username, password);
 
   const fail = (username?: string) =>
     logIn({ username, password: WRONG_PASSWORD });

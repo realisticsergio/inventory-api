@@ -6,9 +6,14 @@ import request from "supertest";
 import { createApp } from "../src/app.ts";
 import { type Db, migrateDatabase, openDatabase } from "../src/db/client.ts";
 import { sessions, workers } from "../src/db/schema.ts";
-import { createWorker } from "../src/workers.ts";
+import {
+  addWorker,
+  PASSWORD,
+  sessionCookie,
+  setCookieHeader as setCookie,
+  withCookie,
+} from "./helpers.ts";
 
-const PASSWORD = "correct horse battery";
 const LOGIN_TIME = Date.parse("2026-03-01T08:00:00.123Z");
 /** When a Session started at `LOGIN_TIME` ends. */
 const EXPIRY_TIME = Date.parse("2026-03-08T08:00:00.123Z");
@@ -23,11 +28,7 @@ describe("login and logout", () => {
     migrateDatabase(db);
     now = LOGIN_TIME;
     app = buildApp();
-    await createWorker(db, {
-      username: "olena",
-      role: "storekeeper",
-      password: PASSWORD,
-    });
+    await addWorker(db, "olena", "storekeeper");
   });
 
   const buildApp = (options: { cookieSecure?: boolean } = {}) =>
@@ -41,25 +42,12 @@ describe("login and logout", () => {
   const logIn = (body: object = { username: "olena", password: PASSWORD }) =>
     request(app).post("/auth/login").send(body);
 
-  const setCookie = (res: request.Response) => {
-    const header = res.get("Set-Cookie")?.[0];
-    assert.ok(header, "expected a Set-Cookie header");
-    return header;
-  };
-
-  /** The `Cookie` header a browser would send back after this response. */
-  const sessionCookie = (res: request.Response) => {
-    const [cookie = ""] = setCookie(res).split(";");
-    return cookie;
-  };
-
   const startSession = async () => sessionCookie(await logIn().expect(200));
 
-  const getMe = (cookie: string) =>
-    request(app).get("/auth/me").set("Cookie", cookie);
+  const getMe = (cookie: string) => withCookie(app, cookie).get("/auth/me");
 
   const logOut = (cookie: string) =>
-    request(app).post("/auth/logout").set("Cookie", cookie);
+    withCookie(app, cookie).post("/auth/logout");
 
   it("starts a Session that tells who is logged in", async () => {
     const res = await logIn();
@@ -98,11 +86,7 @@ describe("login and logout", () => {
   }
 
   it("does not take a non-Latin letter for its Latin lowercase form", async () => {
-    await createWorker(db, {
-      username: "kate",
-      role: "admin",
-      password: PASSWORD,
-    });
+    await addWorker(db, "kate", "admin");
     // The Kelvin sign lowercases to a Latin "k".
     const res = await logIn({ username: "\u212aate", password: PASSWORD });
     assert.equal(res.status, 401);
@@ -177,7 +161,7 @@ describe("login and logout", () => {
 
   it("returns 404 for an unknown address with a valid Session", async () => {
     const cookie = await startSession();
-    const res = await request(app).get("/unknown").set("Cookie", cookie);
+    const res = await withCookie(app, cookie).get("/unknown");
     assert.equal(res.status, 404);
     assert.equal(res.body.error.code, "not_found");
   });
@@ -313,7 +297,7 @@ describe("login and logout", () => {
 
   it("replaces the Session of another Worker on the same device", async () => {
     const credentials = { username: "taras", password: PASSWORD };
-    await createWorker(db, { ...credentials, role: "admin" });
+    await addWorker(db, "taras", "admin");
     const old = await startSession();
     const res = await logInWith(old, credentials).expect(200);
     const replacement = sessionCookie(res);
