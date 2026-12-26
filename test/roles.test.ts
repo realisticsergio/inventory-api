@@ -46,7 +46,9 @@ describe("Roles", () => {
       .post("/auth/login")
       .send({ username, password: PASSWORD })
       .expect(200);
-    const [cookie = ""] = res.get("Set-Cookie")?.[0]?.split(";") ?? [];
+    const header = res.get("Set-Cookie")?.[0];
+    assert.ok(header, "expected a Set-Cookie header");
+    const [cookie = ""] = header.split(";");
     return cookie;
   };
 
