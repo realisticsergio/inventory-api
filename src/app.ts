@@ -14,6 +14,7 @@ import {
   createItemHandler,
   deleteItemHandler,
   listItemsHandler,
+  listMovementsHandler,
   recordMovementHandler,
   viewItemHandler,
 } from "./routes/items.ts";
@@ -57,6 +58,7 @@ export function createApp({
   app.get("/items/:id", viewItemHandler(db));
   app.patch("/items/:id", requireAdmin, jsonBody, changeItemHandler(db));
   app.delete("/items/:id", requireAdmin, deleteItemHandler(db));
+  app.get("/items/:id/movements", listMovementsHandler(db));
   app.post(
     "/items/:id/receipts",
     jsonBody,

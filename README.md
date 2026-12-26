@@ -1,6 +1,6 @@
 # inventory-api
 
-Backend for tracking stock quantities. Currently it has a health check, login and logout for Workers, commands that manage their accounts, and endpoints to create, list, view, change and delete Items and record Receipts and Write-offs.
+Backend for tracking stock quantities. Currently it has a health check, login and logout for Workers, commands that manage their accounts, and endpoints to create, list, view, change and delete Items, record Receipts and Write-offs, and view the history of an Item.
 
 ## Setup
 
@@ -267,6 +267,38 @@ To correct a mistake, record the opposite Movement and say so in its comment, be
 ```
 
 In the same way, a Receipt corrects a Write-off that was too large. A correcting Write-off follows the same rules as any other, so it is refused if it is larger than `stock`.
+
+### Viewing the history of an Item
+
+`GET /items/:id/movements` is for every Worker. It returns `200` with the Movements of the Item, both Receipts and Write-offs, in [pages](#pages), or `404` if no Item has this id:
+
+```json
+{
+  "movements": [
+    {
+      "id": 8,
+      "type": "write_off",
+      "quantity": 2.5,
+      "comment": null,
+      "recordedAt": "2026-12-26T11:40:00.000Z",
+      "recordedBy": "olena"
+    },
+    {
+      "id": 7,
+      "type": "receipt",
+      "quantity": 12.5,
+      "comment": "Invoice 118",
+      "recordedAt": "2026-12-26T10:15:00.000Z",
+      "recordedBy": "taras"
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+Each Movement has the same shape as when it was recorded. If the Item has no Movements, `movements` is empty. `recordedBy` names the Worker even after they are Deactivated.
+
+The most recently recorded Movement comes first. The order is by `id`, not by `recordedAt`, because times can coincide. Movements recorded while a client is reading pages cause no gaps or repeats in the remaining pages; to see them, start again without a `cursor`.
 
 ## Access
 

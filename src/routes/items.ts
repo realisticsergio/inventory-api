@@ -14,7 +14,9 @@ import {
 } from "../items.ts";
 import { currentWorker } from "../middleware/authentication.ts";
 import {
+  listMovements,
   type MovementType,
+  movementsQuerySchema,
   newMovementSchema,
   recordMovement,
 } from "../movements.ts";
@@ -127,6 +129,24 @@ export function deleteItemHandler(db: Db): RequestHandler<{ id: string }> {
       return;
     }
     res.status(204).end();
+  };
+}
+
+export function listMovementsHandler(db: Db): RequestHandler<{ id: string }> {
+  return (req, res) => {
+    const query = movementsQuerySchema.safeParse(req.query);
+    if (!query.success) {
+      sendInvalidInput(res, query.error);
+      return;
+    }
+    const itemId = parseId(req.params.id);
+    const page =
+      itemId === undefined ? undefined : listMovements(db, itemId, query.data);
+    if (!page) {
+      sendNoSuchItem(res);
+      return;
+    }
+    res.json(page);
   };
 }
 

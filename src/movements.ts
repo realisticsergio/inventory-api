@@ -1,12 +1,14 @@
-import { eq } from "drizzle-orm";
+import { and, desc, eq, lt } from "drizzle-orm";
 import { z } from "zod";
-import type { Db } from "./db/client.ts";
+import type { Db, Queries } from "./db/client.ts";
 import {
   items,
   type MOVEMENT_TYPES,
   movements,
   type UNITS,
+  workers,
 } from "./db/schema.ts";
+import { type PageQuery, pageQuerySchema, toPage } from "./pages.ts";
 import {
   fitsUnit,
   fromThousandths,
@@ -30,6 +32,16 @@ export const newMovementSchema = bodySchema({
     .nullish()
     .transform((comment) => comment || null),
 });
+
+/** What a Worker sends to list Movements, which are sorted by id. */
+export const movementsQuerySchema = pageQuerySchema(
+  z
+    .string()
+    .regex(/^[1-9]\d*$/)
+    .transform(Number)
+    // Refuses numbers too large to be exact.
+    .pipe(z.int()),
+);
 
 export type MovementType = (typeof MOVEMENT_TYPES)[number];
 
@@ -115,4 +127,41 @@ export function recordMovement(
     // its Stock can change between the checks and the recording.
     { behavior: "immediate" },
   );
+}
+
+/** Returns undefined if there is no such Item. */
+export function listMovements(
+  db: Queries,
+  itemId: number,
+  { limit, cursor }: PageQuery<number>,
+): { movements: Movement[]; nextCursor: string | null } | undefined {
+  const item = db
+    .select({ id: items.id })
+    .from(items)
+    .where(eq(items.id, itemId))
+    .get();
+  if (!item) {
+    return undefined;
+  }
+  const found = db
+    .select({ movement: movements, recordedBy: workers.username })
+    .from(movements)
+    .innerJoin(workers, eq(workers.id, movements.workerId))
+    .where(
+      and(
+        eq(movements.itemId, itemId),
+        cursor === undefined ? undefined : lt(movements.id, cursor),
+      ),
+    )
+    // Not by time, which can coincide or go back.
+    .orderBy(desc(movements.id))
+    .limit(limit + 1)
+    .all();
+  const { rows, nextCursor } = toPage(found, limit, (row) =>
+    String(row.movement.id),
+  );
+  return {
+    movements: rows.map((row) => presentMovement(row.movement, row.recordedBy)),
+    nextCursor,
+  };
 }
