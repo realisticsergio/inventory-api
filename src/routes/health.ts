@@ -1,11 +1,9 @@
 import { sql } from "drizzle-orm";
-import { Router } from "express";
+import type { RequestHandler } from "express";
 import type { Db } from "../db/client.ts";
 
-export function healthRouter(db: Db): Router {
-  const router = Router();
-
-  router.get("/health", (req, res) => {
+export function healthHandler(db: Db): RequestHandler {
+  return (req, res) => {
     try {
       db.get(sql`select 1`);
       res.json({ status: "ok" });
@@ -13,7 +11,5 @@ export function healthRouter(db: Db): Router {
       req.log.error({ err }, "health check failed");
       res.status(503).json({ status: "error" });
     }
-  });
-
-  return router;
+  };
 }

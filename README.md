@@ -15,6 +15,32 @@ npm run dev
 
 To override the default settings, copy `.env.example` to `.env`.
 
+## Access
+
+Every address except `GET /health` requires a Session and otherwise returns `401`, whether or not the address exists. Logging in is not available yet, so for now this applies to every caller.
+
+The order of registration in `src/app.ts` decides what is protected:
+
+- **Protected endpoint**: register it below `requireSession` and above `handleError`. It needs no check of its own.
+- **Public endpoint**: register it above `requireSession`, directly on the app and not through a nested `Router`, which would answer `OPTIONS` requests itself.
+
+Middleware that reads request bodies belongs below `requireSession`, so that callers without a Session get `401` even for a malformed body.
+
+## Errors
+
+Errors have one shape. `code` is stable and meant for programs; `message` is for people and may change.
+
+```json
+{ "error": { "code": "unauthenticated", "message": "A Session is required." } }
+```
+
+| Status | Code              | Meaning                                                     |
+| ------ | ----------------- | ----------------------------------------------------------- |
+| `401`  | `unauthenticated` | The request has no valid Session                            |
+| `500`  | `internal_error`  | Unexpected failure; the details are only in the server logs |
+
+The `503` response of `GET /health` is the exception and keeps its own shape.
+
 ## Scripts
 
 | Command               | Purpose                                      |
