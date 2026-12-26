@@ -5,6 +5,7 @@ import type { Db } from "./db/client.ts";
 import { sendError } from "./errors.ts";
 import { requireSession } from "./middleware/authentication.ts";
 import { handleError } from "./middleware/error-handler.ts";
+import { jsonBody } from "./middleware/json-body.ts";
 import { loginHandler, meHandler } from "./routes/auth.ts";
 import { healthHandler } from "./routes/health.ts";
 
@@ -31,11 +32,7 @@ export function createApp({
   // Public endpoints. Register them directly on the app: a nested Router
   // answers OPTIONS requests itself, before they reach the guard.
   app.get("/health", healthHandler(db));
-  app.post(
-    "/auth/login",
-    express.json(),
-    loginHandler({ db, now, cookieSecure }),
-  );
+  app.post("/auth/login", jsonBody, loginHandler({ db, now, cookieSecure }));
 
   // Everything registered below the guard requires a Session.
   app.use(requireSession(db, now));

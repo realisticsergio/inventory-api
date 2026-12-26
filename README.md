@@ -69,7 +69,7 @@ The order of registration in `src/app.ts` decides what is protected:
 - **Protected endpoint**: register it below `requireSession` and above the `404` handler. It needs no check of its own. `currentWorker(res)` tells who is calling.
 - **Public endpoint**: register it above `requireSession`, directly on the app and not through a nested `Router`, which would answer `OPTIONS` requests itself.
 
-A public endpoint that reads a body gets its own parser, as login does. Any other middleware that reads bodies belongs below `requireSession`, so that callers without a Session get `401` even for a malformed body.
+A public endpoint that reads a body takes `jsonBody` in its own registration, as login does. Any other middleware that reads bodies belongs below `requireSession`, so that callers without a Session get `401` even for a malformed body.
 
 ## Errors
 

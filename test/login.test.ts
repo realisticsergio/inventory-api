@@ -158,6 +158,16 @@ describe("login", () => {
     );
   });
 
+  it("rejects a body that cannot be decompressed", async () => {
+    assertInvalidRequest(
+      await request(app)
+        .post("/auth/login")
+        .set("Content-Type", "application/json")
+        .set("Content-Encoding", "gzip")
+        .send('{"username":"olena","password":"not compressed"}'),
+    );
+  });
+
   it("returns 404 for an unknown address with a valid Session", async () => {
     const cookie = await startSession();
     const res = await request(app).get("/unknown").set("Cookie", cookie);
