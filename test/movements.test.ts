@@ -139,6 +139,17 @@ describe("Movements", () => {
     assert.equal((await view()).stock, 12.5);
   });
 
+  it("does not use up the key of a request that fails", async () => {
+    const send = (quantity: number) =>
+      writeOff({ quantity }).set("Idempotency-Key", "a1");
+    assertError(await send(5), 409, "insufficient_stock");
+    assertError(await send(0), 400, "invalid_request");
+    await receive({ quantity: 5 }).expect(201);
+    // Different data too: nothing was recorded with this key.
+    await send(4).expect(201);
+    assert.equal((await view()).stock, 1);
+  });
+
   it("writes off exactly all Stock", async () => {
     await receive({ quantity: 0.1 }).expect(201);
     await receive({ quantity: 0.2 }).expect(201);
@@ -264,6 +275,110 @@ describe("Movements", () => {
         }
         assert.equal((await view()).stock, STOCK);
       });
+
+      it("answers a repeated request with the original Movement", async () => {
+        // All of Stock, so that a repeated Write-off is no longer possible.
+        const body = { quantity: STOCK, comment: "Invoice 118" };
+        const first = await record(body).set("Idempotency-Key", "a1");
+        assert.equal(first.status, 201);
+        const { stock } = await view();
+
+        time += 60_000;
+        const repeated = await record(body).set("Idempotency-Key", "a1");
+        assert.equal(repeated.status, 201);
+        assert.deepEqual(repeated.body, first.body);
+        assert.equal((await view()).stock, stock);
+      });
+
+      it("refuses a key repeated with different data and records nothing", async () => {
+        const other = addItem({ sku: "CAB-02" });
+        await receive({ quantity: STOCK }, other).expect(201);
+        const body = { quantity: 1, comment: "Invoice 118" };
+        await record(body).set("Idempotency-Key", "a1").expect(201);
+        const { stock } = await view();
+
+        const otherType = path === "receipts" ? writeOff : receive;
+        const changed = {
+          Item: record(body, other),
+          type: otherType(body),
+          quantity: record({ ...body, quantity: 1.001 }),
+          // As a Write-off, also larger than Stock.
+          "quantity over Stock": record({ ...body, quantity: 100 }),
+          comment: record({ ...body, comment: "Invoice 119" }),
+          "missing comment": record({ quantity: 1 }),
+        };
+        for (const [name, request] of Object.entries(changed)) {
+          const res = await request.set("Idempotency-Key", "a1");
+          assert.equal(res.status, 409, name);
+          assertError(res, 409, "idempotency_key_reused");
+        }
+        assert.equal((await view()).stock, stock);
+        assert.equal((await view(other)).stock, STOCK);
+      });
+
+      it("compares a repeated comment after normalization", async () => {
+        const groups = [
+          ["Invoice 118", "  Invoice 118\n"],
+          [undefined, null, "", " "],
+        ];
+        for (const [index, comments] of groups.entries()) {
+          const ids = new Set<number>();
+          for (const comment of comments) {
+            const res = await record({ quantity: 1, comment })
+              .set("Idempotency-Key", `a${index}`)
+              .expect(201);
+            ids.add(res.body.id);
+          }
+          assert.equal(ids.size, 1);
+        }
+      });
+
+      it("records every request that has no key", async () => {
+        const first = await record({ quantity: 1 }).expect(201);
+        const second = await record({ quantity: 1 }).expect(201);
+        assert.notEqual(second.body.id, first.body.id);
+        assert.equal(
+          (await view()).stock,
+          path === "receipts" ? STOCK + 2 : STOCK - 2,
+        );
+      });
+
+      it("lets two Workers use the same key", async () => {
+        const send = (client: typeof admin, quantity: number) =>
+          client
+            .post(`/items/${itemId}/${path}`)
+            .set("Idempotency-Key", "a1")
+            .send({ quantity });
+        const first = await send(admin, 1).expect(201);
+        const second = await send(storekeeper, 2).expect(201);
+        assert.equal(first.body.recordedBy, "olena");
+        assert.equal(second.body.recordedBy, "taras");
+        // Each of them repeats their own Movement.
+        assert.deepEqual((await send(admin, 1)).body, first.body);
+        assert.deepEqual((await send(storekeeper, 2)).body, second.body);
+      });
+
+      for (const key of ["!", "~", "x".repeat(255)]) {
+        it(`accepts an Idempotency-Key of ${key.length} characters: ${key.slice(0, 5)}`, async () => {
+          await record({ quantity: 1 }).set("Idempotency-Key", key).expect(201);
+        });
+      }
+
+      const invalidKeys = {
+        "an empty Idempotency-Key": "",
+        "an Idempotency-Key of 256 characters": "x".repeat(256),
+        "an Idempotency-Key with a space": "a 1",
+        "an Idempotency-Key with a tab": "a\t1",
+        "an Idempotency-Key that is not ASCII": "\u00e9",
+      };
+      for (const [name, key] of Object.entries(invalidKeys)) {
+        it(`rejects ${name} and records nothing`, async () => {
+          const res = await record({ quantity: 1 }).set("Idempotency-Key", key);
+          assertError(res, 400, "invalid_request");
+          assert.match(res.body.error.message, /Idempotency-Key/);
+          assert.equal((await view()).stock, STOCK);
+        });
+      }
 
       it("requires a Session", async () => {
         const res = await withCookie(app, "")

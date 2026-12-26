@@ -33,6 +33,16 @@ export const newMovementSchema = bodySchema({
     .transform((comment) => comment || null),
 });
 
+const KEY_MESSAGE =
+  "Idempotency-Key must be 1 to 255 visible ASCII characters without spaces.";
+
+/** The optional header that makes recording a Movement safe to repeat. */
+export const idempotencyKeySchema = z
+  .string()
+  // From the first visible ASCII character to the last.
+  .regex(/^[!-~]{1,255}$/, KEY_MESSAGE)
+  .optional();
+
 /** What a Worker sends to list Movements, which are sorted by id. */
 export const movementsQuerySchema = pageQuerySchema(
   z
@@ -80,15 +90,49 @@ export function recordMovement(
     now,
     quantity,
     comment,
+    idempotencyKey,
   }: NewMovement & {
     type: MovementType;
     itemId: number;
     worker: Worker;
     now: () => number;
+    /** Repeating a key returns the Movement already recorded with it. */
+    idempotencyKey?: string | undefined;
   },
-): Movement | "no_such_item" | "fractional_pieces" | InsufficientStock {
+):
+  | Movement
+  | "idempotency_key_reused"
+  | "no_such_item"
+  | "fractional_pieces"
+  | InsufficientStock {
   return db.transaction(
     (tx) => {
+      const quantityThousandths = toThousandths(quantity);
+      // Before the other checks: Stock may no longer allow a repeated
+      // Write-off that was recorded the first time.
+      const original =
+        idempotencyKey === undefined
+          ? undefined
+          : tx
+              .select()
+              .from(movements)
+              .where(
+                and(
+                  eq(movements.workerId, worker.id),
+                  eq(movements.idempotencyKey, idempotencyKey),
+                ),
+              )
+              .get();
+      if (original) {
+        const isRepeat =
+          original.itemId === itemId &&
+          original.type === type &&
+          original.quantityThousandths === quantityThousandths &&
+          original.comment === comment;
+        return isRepeat
+          ? presentMovement(original, worker.username)
+          : "idempotency_key_reused";
+      }
       const item = tx
         .select({ unit: items.unit, stockThousandths })
         .from(items)
@@ -102,7 +146,6 @@ export function recordMovement(
       if (!fitsUnit(quantity, item.unit)) {
         return "fractional_pieces";
       }
-      const quantityThousandths = toThousandths(quantity);
       if (type === "write_off" && quantityThousandths > item.stockThousandths) {
         return {
           availableStock: fromThousandths(item.stockThousandths),
@@ -118,6 +161,7 @@ export function recordMovement(
           workerId: worker.id,
           recordedAt: new Date(now()),
           comment,
+          idempotencyKey,
         })
         .returning()
         .get();

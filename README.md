@@ -1,6 +1,6 @@
 # inventory-api
 
-Backend for tracking stock quantities. Currently it has a health check, login and logout for Workers, commands that manage their accounts, and endpoints to create, list, view, change and delete Items, record Receipts and Write-offs, and view the history of an Item.
+Backend for tracking stock quantities. Currently it has a health check, login and logout for Workers, commands that manage their accounts, and endpoints to create, list, view, change and delete Items, record Receipts and Write-offs, safely repeating a request if needed, and view the history of an Item.
 
 ## Setup
 
@@ -250,13 +250,30 @@ Any other field is rejected. The answer is `201` with the recorded Movement, or 
 }
 ```
 
-`recordedAt` is the server's time and `recordedBy` is the username of the Worker who sent the request. A recorded Movement cannot be changed or deleted, see [Correcting a mistake](#correcting-a-mistake).
+`recordedAt` is the server's time and `recordedBy` is the username of the Worker who sent the request. A recorded Movement cannot be changed or deleted, see [Correcting a mistake](#correcting-a-mistake). To send the request again after a lost connection, see [Repeating a request](#repeating-a-request).
 
 ### Recording a Write-off
 
-A Write-off takes a quantity of an Item out of the warehouse for any reason, including sale and use. Every Worker can record one with `POST /items/:id/write-offs`. The body, its rules and the answer are the same as for a Receipt, except that `type` is `write_off`.
+A Write-off takes a quantity of an Item out of the warehouse for any reason, including sale and use. Every Worker can record one with `POST /items/:id/write-offs`. The body, its rules, the optional `Idempotency-Key` header and the answer are the same as for a Receipt, except that `type` is `write_off`.
 
 A Write-off may take all of `stock` but not more. A larger one returns `409` with the code `insufficient_stock` and records nothing. The message gives the available quantity. This also holds for Write-offs sent at the same time: together they cannot take more than there is.
+
+### Repeating a request
+
+If the connection is lost, a client cannot tell whether its Receipt or Write-off was recorded. To be able to send the request again without recording the Movement twice, add an `Idempotency-Key` header to it:
+
+```
+POST /items/1/receipts
+Idempotency-Key: 5f0c1c9e-6a3b-4e0e-9f0d-2b7a4c8d1e35
+```
+
+The key is 1 to 255 visible ASCII characters, so no spaces. Any other value returns `400` with the code `invalid_request`. Generate a new key, such as a random UUID, for each Movement and send the same one only when repeating its request. The header is optional: without it, every request records a Movement.
+
+- **Same key and data**: nothing more is recorded, and the answer is `201` with the original Movement. This also works for a Write-off that current `stock` would no longer allow.
+- **Same key, different data**: if the Item, the type, `quantity` or `comment` differs, the answer is `409` with the code `idempotency_key_reused`, and nothing is recorded. Comments that differ only in the spaces around them are the same.
+- **After an error**: a request that fails, for example with `insufficient_stock`, does not use up its key.
+
+A key belongs to the Worker who sent it, so two Workers can use the same one for different Movements. Keys never expire.
 
 ### Correcting a mistake
 
@@ -327,18 +344,19 @@ Errors have one shape. `code` is stable and meant for programs; `message` is for
 { "error": { "code": "unauthenticated", "message": "A Session is required." } }
 ```
 
-| Status | Code                  | Meaning                                                                                                   |
-| ------ | --------------------- | --------------------------------------------------------------------------------------------------------- |
-| `400`  | `invalid_request`     | Malformed JSON, a body over 100 kB, missing, invalid or unknown fields, or an invalid `limit` or `cursor` |
-| `401`  | `invalid_credentials` | Wrong username or password, or a Deactivated Worker                                                       |
-| `401`  | `unauthenticated`     | The request has no valid Session                                                                          |
-| `403`  | `forbidden`           | The Worker's Role does not allow this                                                                     |
-| `404`  | `not_found`           | There is nothing at this address, or no Item with this id                                                 |
-| `409`  | `sku_taken`           | Another Item already has this SKU, see [SKU rules](#sku-rules)                                            |
-| `409`  | `item_has_movements`  | The Item has Movements, so it cannot be deleted and its Unit cannot change                                |
-| `409`  | `insufficient_stock`  | The Write-off is larger than Stock, see [Recording a Write-off](#recording-a-write-off)                   |
-| `429`  | `too_many_attempts`   | Too many failed logins, see [Login attempt limit](#login-attempt-limit)                                   |
-| `500`  | `internal_error`      | Unexpected failure; the details are only in the server logs                                               |
+| Status | Code                     | Meaning                                                                                                                      |
+| ------ | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| `400`  | `invalid_request`        | Malformed JSON, a body over 100 kB, missing, invalid or unknown fields, or an invalid `limit`, `cursor` or `Idempotency-Key` |
+| `401`  | `invalid_credentials`    | Wrong username or password, or a Deactivated Worker                                                                          |
+| `401`  | `unauthenticated`        | The request has no valid Session                                                                                             |
+| `403`  | `forbidden`              | The Worker's Role does not allow this                                                                                        |
+| `404`  | `not_found`              | There is nothing at this address, or no Item with this id                                                                    |
+| `409`  | `sku_taken`              | Another Item already has this SKU, see [SKU rules](#sku-rules)                                                               |
+| `409`  | `item_has_movements`     | The Item has Movements, so it cannot be deleted and its Unit cannot change                                                   |
+| `409`  | `insufficient_stock`     | The Write-off is larger than Stock, see [Recording a Write-off](#recording-a-write-off)                                      |
+| `409`  | `idempotency_key_reused` | The Worker already used this key for a different Movement, see [Repeating a request](#repeating-a-request)                   |
+| `429`  | `too_many_attempts`      | Too many failed logins, see [Login attempt limit](#login-attempt-limit)                                                      |
+| `500`  | `internal_error`         | Unexpected failure; the details are only in the server logs                                                                  |
 
 The `503` response of `GET /health` is the exception and keeps its own shape.
 

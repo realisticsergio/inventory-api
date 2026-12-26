@@ -1,5 +1,11 @@
 // Run `npm run db:generate` after changing the tables.
-import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import {
+  index,
+  integer,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from "drizzle-orm/sqlite-core";
 
 export const ROLES = ["admin", "storekeeper"] as const;
 
@@ -52,6 +58,14 @@ export const movements = sqliteTable(
       .references(() => workers.id),
     recordedAt: integer("recorded_at", { mode: "timestamp_ms" }).notNull(),
     comment: text(),
+    /** Null if the Worker sent none. Nulls do not count as repeated. */
+    idempotencyKey: text("idempotency_key"),
   },
-  (table) => [index("movements_item_id_index").on(table.itemId)],
+  (table) => [
+    index("movements_item_id_index").on(table.itemId),
+    uniqueIndex("movements_worker_id_idempotency_key_unique").on(
+      table.workerId,
+      table.idempotencyKey,
+    ),
+  ],
 );

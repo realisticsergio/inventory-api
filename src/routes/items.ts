@@ -14,6 +14,7 @@ import {
 } from "../items.ts";
 import { currentWorker } from "../middleware/authentication.ts";
 import {
+  idempotencyKeySchema,
   listMovements,
   type MovementType,
   movementsQuerySchema,
@@ -160,6 +161,11 @@ export function recordMovementHandler({
   now: () => number;
 }): RequestHandler<{ id: string }> {
   return (req, res) => {
+    const key = idempotencyKeySchema.safeParse(req.get("Idempotency-Key"));
+    if (!key.success) {
+      sendInvalidInput(res, key.error);
+      return;
+    }
     const input = newMovementSchema.safeParse(req.body);
     if (!input.success) {
       sendInvalidInput(res, input.error);
@@ -176,8 +182,18 @@ export function recordMovementHandler({
       itemId,
       worker,
       now,
+      idempotencyKey: key.data,
       ...input.data,
     });
+    if (result === "idempotency_key_reused") {
+      sendError(
+        res,
+        409,
+        "idempotency_key_reused",
+        "This Idempotency-Key was already used for a different Movement.",
+      );
+      return;
+    }
     if (result === "no_such_item") {
       sendNoSuchItem(res);
       return;
