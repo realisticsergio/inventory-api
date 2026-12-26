@@ -1,6 +1,6 @@
 # inventory-api
 
-Backend for tracking stock quantities. Currently it has a health check, login and logout for Workers and a command that creates them.
+Backend for tracking stock quantities. Currently it has a health check, login and logout for Workers, and commands that create them and change their Role.
 
 ## Setup
 
@@ -43,6 +43,16 @@ The password is asked for at a hidden prompt, so this needs an interactive termi
 
 If something is wrong, the command explains it, creates nothing and exits with a non-zero code.
 
+## Changing a Role
+
+```sh
+npm run worker:change-role olena storekeeper
+```
+
+The new Role applies from the Worker's next request. Their Sessions continue, so they do not need to log in again, and the server does not need a restart. Like `worker:create`, the command applies pending migrations first.
+
+If the Worker does not exist or the Role is not `admin` or `storekeeper`, the command explains it, changes nothing and exits with a non-zero code.
+
 ## Logging in
 
 `POST /auth/login` takes a JSON body with `username` and `password`. Letter case in the username does not matter.
@@ -84,6 +94,14 @@ The order of registration in `src/app.ts` decides what is protected:
 - **Protected endpoint**: register it below `requireSession` and above the `404` handler. It needs no check of its own. `currentWorker(res)` tells who is calling.
 - **Public endpoint**: register it above `requireSession`, directly on the app and not through a nested `Router`, which would answer `OPTIONS` requests itself.
 
+Every Worker may use a protected endpoint, whatever their Role. To restrict one to Admins, put `requireAdmin` from `src/middleware/authorization.ts` before its handler, still below `requireSession`:
+
+```ts
+app.post("/items", requireAdmin, jsonBody, createItemHandler(db));
+```
+
+A Storekeeper then gets `403`, and a caller without a Session still gets `401`. No endpoint is restricted yet; the one above is only an example.
+
 A public endpoint that reads a body takes `jsonBody` in its own registration, as login does. Any other middleware that reads bodies belongs below `requireSession`, so that callers without a Session get `401` even for a malformed body.
 
 ## Errors
@@ -99,6 +117,7 @@ Errors have one shape. `code` is stable and meant for programs; `message` is for
 | `400`  | `invalid_request`     | Malformed JSON, a body over 100 kB, or fields that are missing or not text |
 | `401`  | `invalid_credentials` | Login with a wrong username or password                                    |
 | `401`  | `unauthenticated`     | The request has no valid Session                                           |
+| `403`  | `forbidden`           | The Worker's Role does not allow this                                      |
 | `404`  | `not_found`           | There is nothing at this address                                           |
 | `429`  | `too_many_attempts`   | Too many failed logins, see [Login attempt limit](#login-attempt-limit)    |
 | `500`  | `internal_error`      | Unexpected failure; the details are only in the server logs                |
@@ -107,16 +126,17 @@ The `503` response of `GET /health` is the exception and keeps its own shape.
 
 ## Scripts
 
-| Command                 | Purpose                                                    |
-| ----------------------- | ---------------------------------------------------------- |
-| `npm run dev`           | Start and restart on changes                               |
-| `npm start`             | Start                                                      |
-| `npm test`              | Run tests                                                  |
-| `npm run typecheck`     | Check types                                                |
-| `npm run lint`          | Check linting and formatting                               |
-| `npm run format`        | Fix linting and formatting                                 |
-| `npm run db:generate`   | Generate a migration from `src/db/schema.ts`               |
-| `npm run db:migrate`    | Apply migrations (also done at startup)                    |
-| `npm run worker:create` | Create a Worker, see [Creating Workers](#creating-workers) |
+| Command                      | Purpose                                                         |
+| ---------------------------- | --------------------------------------------------------------- |
+| `npm run dev`                | Start and restart on changes                                    |
+| `npm start`                  | Start                                                           |
+| `npm test`                   | Run tests                                                       |
+| `npm run typecheck`          | Check types                                                     |
+| `npm run lint`               | Check linting and formatting                                    |
+| `npm run format`             | Fix linting and formatting                                      |
+| `npm run db:generate`        | Generate a migration from `src/db/schema.ts`                    |
+| `npm run db:migrate`         | Apply migrations (also done at startup)                         |
+| `npm run worker:create`      | Create a Worker, see [Creating Workers](#creating-workers)      |
+| `npm run worker:change-role` | Change a Worker's Role, see [Changing a Role](#changing-a-role) |
 
 Node runs the TypeScript files directly, so there is no build step. Syntax that needs compiling, such as `enum`, is not available.

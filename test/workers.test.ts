@@ -3,7 +3,7 @@ import { scryptSync } from "node:crypto";
 import { beforeEach, describe, it } from "node:test";
 import { type Db, migrateDatabase, openDatabase } from "../src/db/client.ts";
 import { workers } from "../src/db/schema.ts";
-import { createWorker, WorkerError } from "../src/workers.ts";
+import { changeRole, createWorker, WorkerError } from "../src/workers.ts";
 
 const PASSWORD = "correct horse battery";
 
@@ -121,4 +121,69 @@ describe("createWorker", () => {
       assert.equal(key, expected.toString("base64"));
     }
   });
+});
+
+describe("changeRole", () => {
+  let db: Db;
+
+  beforeEach(async () => {
+    db = openDatabase(":memory:");
+    migrateDatabase(db);
+    for (const username of ["olena", "taras"]) {
+      await createWorker(db, {
+        username,
+        role: "storekeeper",
+        password: PASSWORD,
+      });
+    }
+  });
+
+  const roles = () =>
+    db
+      .select({ username: workers.username, role: workers.role })
+      .from(workers)
+      .orderBy(workers.username)
+      .all();
+
+  it("changes only the named Worker, in any letter case", () => {
+    const worker = changeRole(db, { username: "OLENA", role: "admin" });
+
+    assert.deepEqual(worker, { id: 1, username: "olena", role: "admin" });
+    assert.deepEqual(roles(), [
+      { username: "olena", role: "admin" },
+      { username: "taras", role: "storekeeper" },
+    ]);
+  });
+
+  it("accepts the Role the Worker already has", () => {
+    const worker = changeRole(db, { username: "olena", role: "storekeeper" });
+    assert.equal(worker.role, "storekeeper");
+  });
+
+  const rejected = [
+    {
+      name: "an unknown Worker",
+      input: { username: "Petro", role: "admin" },
+      message: 'There is no Worker with the username "petro".',
+    },
+    {
+      name: "an invalid Role",
+      input: { username: "olena", role: "manager" },
+      message: "Role must be admin or storekeeper.",
+    },
+  ];
+  for (const { name, input, message } of rejected) {
+    it(`rejects ${name} and changes nothing`, () => {
+      const before = roles();
+      assert.throws(
+        () => changeRole(db, input),
+        (err) => {
+          assert.ok(err instanceof WorkerError);
+          assert.equal(err.message, message);
+          return true;
+        },
+      );
+      assert.deepEqual(roles(), before);
+    });
+  }
 });

@@ -36,17 +36,24 @@ const newWorkerSchema = z.object({
   password: z.string().min(12, PASSWORD_MESSAGE).max(128, PASSWORD_MESSAGE),
 });
 
-export async function createWorker(
-  db: Db,
-  input: { username: string; role: string; password: string },
-) {
-  const result = newWorkerSchema.safeParse(input);
+const roleChangeSchema = newWorkerSchema.pick({ username: true, role: true });
+
+/** Returns the checked input, or throws a `WorkerError` listing its problems. */
+function parseInput<Output>(schema: z.ZodType<Output>, input: unknown): Output {
+  const result = schema.safeParse(input);
   if (!result.success) {
     throw new WorkerError(
       result.error.issues.map((issue) => issue.message).join("\n"),
     );
   }
-  const { username, role, password } = result.data;
+  return result.data;
+}
+
+export async function createWorker(
+  db: Db,
+  input: { username: string; role: string; password: string },
+) {
+  const { username, role, password } = parseInput(newWorkerSchema, input);
   const worker = db
     .insert(workers)
     .values({
@@ -59,6 +66,26 @@ export async function createWorker(
     .get();
   if (!worker) {
     throw new WorkerError(`The username "${username}" is already taken.`);
+  }
+  return worker;
+}
+
+/** Takes effect on the Worker's next request; their Sessions continue. */
+export function changeRole(
+  db: Db,
+  input: { username: string; role: string },
+): Worker {
+  const { username, role } = parseInput(roleChangeSchema, input);
+  const worker = db
+    .update(workers)
+    .set({ role })
+    .where(eq(workers.username, username))
+    .returning(workerColumns)
+    .get();
+  if (!worker) {
+    throw new WorkerError(
+      `There is no Worker with the username "${username}".`,
+    );
   }
   return worker;
 }
