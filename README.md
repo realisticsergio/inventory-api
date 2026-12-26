@@ -1,6 +1,6 @@
 # inventory-api
 
-Backend for tracking stock quantities. Currently it has a health check, login and logout for Workers, commands that manage their accounts, and endpoints to create, list, view, change and delete Items, record Receipts and Write-offs, safely repeating a request if needed, and view the history of an Item.
+Backend for tracking stock quantities. Currently it has a health check, login and logout for Workers, commands that manage their accounts, and endpoints to create, list, view, change and delete Items, record Receipts and Write-offs (with safe repeats), and view the history of an Item.
 
 ## Setup
 
@@ -250,7 +250,7 @@ Any other field is rejected. The answer is `201` with the recorded Movement, or 
 }
 ```
 
-`recordedAt` is the server's time and `recordedBy` is the username of the Worker who sent the request. A recorded Movement cannot be changed or deleted, see [Correcting a mistake](#correcting-a-mistake). To send the request again after a lost connection, see [Repeating a request](#repeating-a-request).
+`recordedAt` is the server's time and `recordedBy` is the username of the Worker who sent the request. A recorded Movement cannot be changed or deleted, see [Correcting a mistake](#correcting-a-mistake). To send the request again safely after a lost connection, add the optional `Idempotency-Key` header, see [Repeating a request](#repeating-a-request).
 
 ### Recording a Write-off
 

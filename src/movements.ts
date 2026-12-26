@@ -39,7 +39,7 @@ const KEY_MESSAGE =
 /** The optional header that makes recording a Movement safe to repeat. */
 export const idempotencyKeySchema = z
   .string()
-  // From the first visible ASCII character to the last.
+  // "!" to "~" is the range of visible ASCII characters.
   .regex(/^[!-~]{1,255}$/, KEY_MESSAGE)
   .optional();
 
@@ -80,6 +80,24 @@ export type InsufficientStock = {
   unit: (typeof UNITS)[number];
 };
 
+/** Keys belong to Workers: two of them may use the same one. */
+function findByIdempotencyKey(
+  db: Queries,
+  workerId: number,
+  idempotencyKey: string,
+): typeof movements.$inferSelect | undefined {
+  return db
+    .select()
+    .from(movements)
+    .where(
+      and(
+        eq(movements.workerId, workerId),
+        eq(movements.idempotencyKey, idempotencyKey),
+      ),
+    )
+    .get();
+}
+
 /** Returns the recorded Movement, or the reason why nothing was recorded. */
 export function recordMovement(
   db: Db,
@@ -113,16 +131,7 @@ export function recordMovement(
       const original =
         idempotencyKey === undefined
           ? undefined
-          : tx
-              .select()
-              .from(movements)
-              .where(
-                and(
-                  eq(movements.workerId, worker.id),
-                  eq(movements.idempotencyKey, idempotencyKey),
-                ),
-              )
-              .get();
+          : findByIdempotencyKey(tx, worker.id, idempotencyKey);
       if (original) {
         const isRepeat =
           original.itemId === itemId &&
@@ -168,7 +177,8 @@ export function recordMovement(
       return presentMovement(row, worker.username);
     },
     // Takes the write lock before reading, so that neither the Item nor
-    // its Stock can change between the checks and the recording.
+    // its Stock can change, nor the key be used, between the checks and the
+    // recording.
     { behavior: "immediate" },
   );
 }
