@@ -82,6 +82,9 @@ describe("createWorker", () => {
       assertRejected({ password: "a".repeat(length) }, /password/i));
   }
 
+  it("counts an emoji in a password as one character", () =>
+    assertRejected({ password: "\u{1f600}".repeat(11) }, /password/i));
+
   it("rejects a username that differs only in letter case", async () => {
     const input = { role: "admin", password: PASSWORD };
     await createWorker(db, { ...input, username: "Olena" });
