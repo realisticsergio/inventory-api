@@ -21,8 +21,11 @@ To override the default settings, copy `.env.example` to `.env`.
 | `HOST`          | `127.0.0.1`           | Address to listen on                                                       |
 | `DATABASE_PATH` | `./data/inventory.db` | SQLite database file, created if missing                                   |
 | `COOKIE_SECURE` | `true`                | `true` or `false`: whether clients send the Session cookie only over HTTPS |
+| `TRUST_PROXY`   | `0`                   | Number of reverse proxies in front of the server                           |
 
 Set `COOKIE_SECURE=false` only for local work over plain HTTP, if your client then does not send the cookie back.
+
+Set `TRUST_PROXY` to the exact number of reverse proxies that requests pass through. The [login attempt limit](#login-attempt-limit) relies on it to tell clients apart: if it is too low, all clients seem to share the IP address of a proxy; if it is too high, a client can forge its address with an `X-Forwarded-For` header and avoid the limit.
 
 ## Creating Workers
 
@@ -60,6 +63,12 @@ A wrong password and an unknown username return the same `401`, so that the answ
 
 `GET /auth/me` returns the same `username` and `role` for the current Session. The Role is always the current one, even if it changed after login.
 
+### Login attempt limit
+
+After 5 failed attempts for the same username and IP address within 15 minutes, further attempts return `429`, even with the right password. The 15 minutes start at the first failure, and login works again once they end. A successful login clears the count.
+
+Unknown usernames are counted in the same way, so `429` does not reveal who works here either. Counts are kept in the memory of the server process, so a restart clears them.
+
 ## Logging out
 
 `POST /auth/logout` takes no body. It returns `204`, ends the current Session on the server and clears the cookie, so a copy of the old cookie stops working too. The Worker's other Sessions are not affected. Without a valid Session it returns `401`.
@@ -91,6 +100,7 @@ Errors have one shape. `code` is stable and meant for programs; `message` is for
 | `401`  | `invalid_credentials` | Login with a wrong username or password                                    |
 | `401`  | `unauthenticated`     | The request has no valid Session                                           |
 | `404`  | `not_found`           | There is nothing at this address                                           |
+| `429`  | `too_many_attempts`   | Too many failed logins, see [Login attempt limit](#login-attempt-limit)    |
 | `500`  | `internal_error`      | Unexpected failure; the details are only in the server logs                |
 
 The `503` response of `GET /health` is the exception and keeps its own shape.

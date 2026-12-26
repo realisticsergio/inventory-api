@@ -9,6 +9,7 @@ describe("loadConfig", () => {
       HOST: "127.0.0.1",
       DATABASE_PATH: "./data/inventory.db",
       COOKIE_SECURE: true,
+      TRUST_PROXY: 0,
     });
   });
 
@@ -18,12 +19,18 @@ describe("loadConfig", () => {
       ...env,
       PORT: 8080,
       COOKIE_SECURE: true,
+      TRUST_PROXY: 0,
     });
   });
 
   it("reads COOKIE_SECURE as text", () => {
     assert.equal(loadConfig({ COOKIE_SECURE: "false" }).COOKIE_SECURE, false);
     assert.equal(loadConfig({ COOKIE_SECURE: "true" }).COOKIE_SECURE, true);
+  });
+
+  it("reads TRUST_PROXY as a number", () => {
+    assert.equal(loadConfig({ TRUST_PROXY: "0" }).TRUST_PROXY, 0);
+    assert.equal(loadConfig({ TRUST_PROXY: "2" }).TRUST_PROXY, 2);
   });
 
   const invalid = [
@@ -36,6 +43,10 @@ describe("loadConfig", () => {
     { DATABASE_PATH: "" },
     { COOKIE_SECURE: "" },
     { COOKIE_SECURE: "no" },
+    { TRUST_PROXY: "" },
+    { TRUST_PROXY: "-1" },
+    { TRUST_PROXY: "1.5" },
+    { TRUST_PROXY: "true" },
   ];
   for (const env of invalid) {
     it(`rejects ${JSON.stringify(env)}`, () => {

@@ -14,6 +14,7 @@ const server = createApp({
   db,
   logger,
   cookieSecure: config.COOKIE_SECURE,
+  trustProxy: config.TRUST_PROXY,
 }).listen(config.PORT, config.HOST, (err) => {
   // Express 5 reports listen failures (such as a port in use) here.
   if (err) {

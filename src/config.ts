@@ -1,12 +1,12 @@
 import { z } from "zod";
 
+const wholeNumber = z
+  .string()
+  .regex(/^\d+$/, "must be a whole number")
+  .transform(Number);
+
 const configSchema = z.object({
-  PORT: z
-    .string()
-    .regex(/^\d+$/, "must be a whole number")
-    .transform(Number)
-    .pipe(z.number().min(1).max(65535))
-    .default(3000),
+  PORT: wholeNumber.pipe(z.number().min(1).max(65535)).default(3000),
   HOST: z.string().trim().min(1).default("127.0.0.1"),
   DATABASE_PATH: z.string().trim().min(1).default("./data/inventory.db"),
   // Not coerced to a boolean, which would read the text "false" as true.
@@ -14,6 +14,8 @@ const configSchema = z.object({
     .enum(["true", "false"])
     .transform((value) => value === "true")
     .default(true),
+  // How many reverse proxies are in front of the server.
+  TRUST_PROXY: wholeNumber.default(0),
 });
 
 export type Config = z.infer<typeof configSchema>;

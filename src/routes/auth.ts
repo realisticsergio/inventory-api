@@ -2,6 +2,7 @@ import type { Request, RequestHandler } from "express";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
 import { sendError } from "../errors.ts";
+import { LoginAttempts } from "../login-attempts.ts";
 import { currentWorker } from "../middleware/authentication.ts";
 import {
   clearSessionCookie,
@@ -38,6 +39,7 @@ export function loginHandler({
   now: () => number;
   cookieSecure: boolean;
 }): RequestHandler {
+  const attempts = new LoginAttempts();
   return async (req, res) => {
     const credentials = credentialsSchema.safeParse(req.body);
     if (!credentials.success) {
@@ -46,6 +48,18 @@ export function loginHandler({
         400,
         "invalid_request",
         "Send username and password as text in a JSON object.",
+      );
+      return;
+    }
+    const { username } = credentials.data;
+    // Express leaves the address out only if the client is already gone.
+    const ip = req.ip ?? "";
+    if (!attempts.tryStart(username, ip, now())) {
+      sendError(
+        res,
+        429,
+        "too_many_attempts",
+        "Too many failed login attempts. Try again later.",
       );
       return;
     }
@@ -59,6 +73,7 @@ export function loginHandler({
       );
       return;
     }
+    attempts.clear(username, ip);
     const loginTime = now();
     deleteExpiredSessions(db, loginTime);
     endCurrentSession(db, req);

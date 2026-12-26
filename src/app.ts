@@ -16,17 +16,22 @@ export function createApp({
   db,
   logger,
   cookieSecure = true,
+  trustProxy = 0,
   now = Date.now,
 }: {
   db: Db;
   logger: Logger;
   /** Turn off only for local HTTP. */
   cookieSecure?: boolean;
+  /** How many reverse proxies are in front of the server. */
+  trustProxy?: number;
   /** The current time in milliseconds; tests pass their own clock. */
   now?: () => number;
 }): Express {
   const app = express();
   app.disable("x-powered-by");
+  // A count, not `true`, which would let clients forge their IP address.
+  app.set("trust proxy", trustProxy);
   app.use(pinoHttp({ logger: logger.child({}, { redact: SECRET_HEADERS }) }));
 
   // Public endpoints. Register them directly on the app: a nested Router
