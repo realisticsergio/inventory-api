@@ -1,20 +1,33 @@
 import type { ErrorRequestHandler } from "express";
 import { sendError } from "../errors.ts";
 
-/** Whether Express or its body parser blames the request, not the server. */
-function isInvalidRequest(err: unknown): boolean {
-  const status = err instanceof Error && "status" in err ? err.status : 500;
-  return typeof status === "number" && status >= 400 && status < 500;
+/** Whether the body parser blames the request, not the server. */
+function isUnreadableBody(err: unknown): boolean {
+  return (
+    err instanceof Error &&
+    // Only body parser errors have a type, such as "entity.parse.failed".
+    "type" in err &&
+    typeof err.type === "string" &&
+    "status" in err &&
+    typeof err.status === "number" &&
+    err.status >= 400 &&
+    err.status < 500
+  );
 }
 
 /**
- * Answers a request that could not be read with `400`. Logs any other failure
+ * Answers a request whose body could not be read with `400`. Logs any other failure
  * and answers without revealing its details.
  */
 export const handleError: ErrorRequestHandler = (err, req, res, next) => {
-  if (isInvalidRequest(err) && !res.headersSent) {
+  if (isUnreadableBody(err) && !res.headersSent) {
     // Not logged: the error can carry the raw body, and so a password.
-    sendError(res, 400, "invalid_request", "The request could not be read.");
+    sendError(
+      res,
+      400,
+      "invalid_request",
+      "The request body could not be read.",
+    );
     return;
   }
   req.log.error({ err }, "unexpected failure");

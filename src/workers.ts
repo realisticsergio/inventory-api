@@ -4,10 +4,16 @@ import type { Db } from "./db/client.ts";
 import { ROLES, workers } from "./db/schema.ts";
 import { DUMMY_HASH, hashPassword, verifyPassword } from "./passwords.ts";
 
-/** What the rest of the application may know about a Worker. */
+/** The columns the rest of the application may see: no password hash. */
+export const workerColumns = {
+  id: workers.id,
+  username: workers.username,
+  role: workers.role,
+};
+
 export type Worker = Pick<
   typeof workers.$inferSelect,
-  "id" | "username" | "role"
+  keyof typeof workerColumns
 >;
 
 /** A request that cannot be carried out, with a message meant for people. */
@@ -49,11 +55,7 @@ export async function createWorker(
       passwordHash: await hashPassword(password),
     })
     .onConflictDoNothing({ target: workers.username })
-    .returning({
-      id: workers.id,
-      username: workers.username,
-      role: workers.role,
-    })
+    .returning(workerColumns)
     .get();
   if (!worker) {
     throw new WorkerError(`The username "${username}" is already taken.`);

@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { and, eq, gt } from "drizzle-orm";
 import type { Db } from "./db/client.ts";
 import { sessions, workers } from "./db/schema.ts";
-import type { Worker } from "./workers.ts";
+import { type Worker, workerColumns } from "./workers.ts";
 
 const SESSION_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
 const TOKEN_BYTES = 32;
@@ -28,11 +28,7 @@ export function findSessionWorker(
   now: number,
 ): Worker | undefined {
   return db
-    .select({
-      id: workers.id,
-      username: workers.username,
-      role: workers.role,
-    })
+    .select(workerColumns)
     .from(sessions)
     .innerJoin(workers, eq(workers.id, sessions.workerId))
     .where(

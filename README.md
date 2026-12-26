@@ -79,13 +79,13 @@ Errors have one shape. `code` is stable and meant for programs; `message` is for
 { "error": { "code": "unauthenticated", "message": "A Session is required." } }
 ```
 
-| Status | Code                  | Meaning                                                     |
-| ------ | --------------------- | ----------------------------------------------------------- |
-| `400`  | `invalid_request`     | Malformed JSON, or fields that are missing or not text      |
-| `401`  | `invalid_credentials` | Login with a wrong username or password                     |
-| `401`  | `unauthenticated`     | The request has no valid Session                            |
-| `404`  | `not_found`           | There is nothing at this address                            |
-| `500`  | `internal_error`      | Unexpected failure; the details are only in the server logs |
+| Status | Code                  | Meaning                                                                    |
+| ------ | --------------------- | -------------------------------------------------------------------------- |
+| `400`  | `invalid_request`     | Malformed JSON, a body over 100 kB, or fields that are missing or not text |
+| `401`  | `invalid_credentials` | Login with a wrong username or password                                    |
+| `401`  | `unauthenticated`     | The request has no valid Session                                           |
+| `404`  | `not_found`           | There is nothing at this address                                           |
+| `500`  | `internal_error`      | Unexpected failure; the details are only in the server logs                |
 
 The `503` response of `GET /health` is the exception and keeps its own shape.
 

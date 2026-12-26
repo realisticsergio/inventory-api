@@ -152,6 +152,12 @@ describe("login", () => {
     );
   });
 
+  it("rejects an oversized body", async () => {
+    assertInvalidRequest(
+      await logIn({ username: "olena", password: "a".repeat(110_000) }),
+    );
+  });
+
   it("returns 404 for an unknown address with a valid Session", async () => {
     const cookie = await startSession();
     const res = await request(app).get("/unknown").set("Cookie", cookie);
