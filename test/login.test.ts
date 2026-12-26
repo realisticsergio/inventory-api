@@ -10,6 +10,8 @@ import { createWorker } from "../src/workers.ts";
 
 const PASSWORD = "correct horse battery";
 const LOGIN_TIME = Date.parse("2026-03-01T08:00:00.123Z");
+/** When a Session started at `LOGIN_TIME` ends. */
+const EXPIRY_TIME = Date.parse("2026-03-08T08:00:00.123Z");
 
 describe("login and logout", () => {
   let db: Db;
@@ -45,11 +47,13 @@ describe("login and logout", () => {
     return header;
   };
 
-  /** Logs in and returns the `Cookie` header a browser would send back. */
-  const startSession = async () => {
-    const [cookie = ""] = setCookie(await logIn().expect(200)).split(";");
+  /** The `Cookie` header a browser would send back after this response. */
+  const sessionCookie = (res: request.Response) => {
+    const [cookie = ""] = setCookie(res).split(";");
     return cookie;
   };
+
+  const startSession = async () => sessionCookie(await logIn().expect(200));
 
   const getMe = (cookie: string) =>
     request(app).get("/auth/me").set("Cookie", cookie);
@@ -180,13 +184,12 @@ describe("login and logout", () => {
 
   it("ends the Session exactly seven days after login, even if used", async () => {
     const cookie = await startSession();
-    const expiry = Date.parse("2026-03-08T08:00:00.123Z");
 
     now = Date.parse("2026-03-07T08:00:00.123Z");
     await getMe(cookie).expect(200);
-    now = expiry - 1;
+    now = EXPIRY_TIME - 1;
     await getMe(cookie).expect(200);
-    now = expiry;
+    now = EXPIRY_TIME;
     const res = await getMe(cookie);
     assert.equal(res.status, 401);
     assert.equal(res.body.error.code, "unauthenticated");
@@ -287,7 +290,7 @@ describe("login and logout", () => {
 
   it("rejects logout without a valid Session", async () => {
     const expired = await startSession();
-    now = Date.parse("2026-03-08T08:00:00.123Z");
+    now = EXPIRY_TIME;
     for (const cookie of ["", "session=made-up", expired]) {
       const res = await logOut(cookie);
       assert.equal(res.status, 401);
@@ -302,7 +305,7 @@ describe("login and logout", () => {
     const old = await startSession();
     const other = await startSession();
     const res = await logInWith(old).expect(200);
-    const [replacement = ""] = setCookie(res).split(";");
+    const replacement = sessionCookie(res);
     await getMe(old).expect(401);
     await getMe(replacement).expect(200);
     await getMe(other).expect(200);
@@ -313,7 +316,7 @@ describe("login and logout", () => {
     await createWorker(db, { ...credentials, role: "admin" });
     const old = await startSession();
     const res = await logInWith(old, credentials).expect(200);
-    const [replacement = ""] = setCookie(res).split(";");
+    const replacement = sessionCookie(res);
     await getMe(old).expect(401);
     const me = await getMe(replacement).expect(200);
     assert.equal(me.body.username, "taras");
@@ -333,7 +336,7 @@ describe("login and logout", () => {
     await startSession();
     now += 1;
     const valid = await startSession();
-    now = Date.parse("2026-03-08T08:00:00.123Z");
+    now = EXPIRY_TIME;
 
     await logIn({ username: "olena", password: "" }).expect(401);
     assert.equal(countSessions(), 2);
