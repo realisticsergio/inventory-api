@@ -20,3 +20,13 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
   }
   return result.data;
 }
+
+/** Loads the configuration of this process, or ends it with a clear message. */
+export function readConfig(): Config {
+  try {
+    return loadConfig(process.env);
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : err);
+    process.exit(1);
+  }
+}

@@ -14,7 +14,8 @@
     "lint": "biome check .",
     "format": "biome check --write .",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "node --env-file-if-exists=.env src/db/migrate-cli.ts"
+    "db:migrate": "node --env-file-if-exists=.env src/db/migrate-cli.ts",
+    "worker:create": "node --env-file-if-exists=.env src/cli/worker-create.ts"
   },
   "dependencies": {
     "better-sqlite3": "^13.2.0",

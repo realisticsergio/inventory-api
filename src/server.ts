@@ -1,16 +1,7 @@
 import { pino } from "pino";
 import { createApp } from "./app.ts";
-import { type Config, loadConfig } from "./config.ts";
+import { readConfig } from "./config.ts";
 import { migrateDatabase, openDatabase } from "./db/client.ts";
-
-function readConfig(): Config {
-  try {
-    return loadConfig(process.env);
-  } catch (err) {
-    console.error(err instanceof Error ? err.message : err);
-    process.exit(1);
-  }
-}
 
 const config = readConfig();
 const logger = pino();
