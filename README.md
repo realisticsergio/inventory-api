@@ -1,6 +1,6 @@
 # inventory-api
 
-Backend for tracking stock quantities. Currently it has a health check, login and logout for Workers, commands that manage their accounts, and endpoints to create and view Items and record Receipts and Write-offs.
+Backend for tracking stock quantities. Currently it has a health check, login and logout for Workers, commands that manage their accounts, and endpoints to create, list and view Items and record Receipts and Write-offs.
 
 ## Setup
 
@@ -160,6 +160,49 @@ Cyrillic and Latin letters that look alike are different characters, so `САВ-
 
 `stock` is the quantity in the warehouse now. It is not stored but calculated as all the Item's Receipts minus all its Write-offs, and the sum is exact: 0.1 and 0.2 make 0.3. It is never negative.
 
+### Listing Items
+
+`GET /items` is for every Worker. It returns `200` with all Items, including those with zero `stock`, in [pages](#pages):
+
+```json
+{
+  "items": [
+    {
+      "id": 1,
+      "name": "Copper cable",
+      "sku": "CAB-01",
+      "unit": "m",
+      "minStock": 20,
+      "stock": 12.5,
+      "needsReorder": true
+    }
+  ],
+  "nextCursor": "Q0FCLTAx"
+}
+```
+
+Each Item has the same shape as when viewed alone. If there are no Items, `items` is empty.
+
+Items are sorted by stored SKU in the order of Unicode code points: digits, then Latin letters, then Cyrillic ones. This differs slightly from the Ukrainian alphabet: `Є`, `І` and `Ї` come before `А`, and `Ґ` comes after `Я`.
+
+If an Item's SKU changes while a client is reading pages, that Item may be missed or appear twice.
+
+### Pages
+
+A list in pages takes two optional query parameters:
+
+- **`limit`**: the largest number of entries on the page, from 1 to 200, 50 by default.
+- **`cursor`**: the `nextCursor` of the previous page. Without it, the list starts from the beginning.
+
+`nextCursor` is `null` on the last page. To read the whole list, repeat the request with each new `cursor` until then:
+
+```
+GET /items?limit=100
+GET /items?limit=100&cursor=Q0FCLTAx
+```
+
+Do not build or interpret cursors, because their content may change. An invalid `limit` or `cursor` returns `400` with the code `invalid_request`.
+
 ### Recording a Receipt
 
 A Receipt brings a quantity of an Item into the warehouse. Every Worker can record one with `POST /items/:id/receipts`, which takes a JSON body:
@@ -229,17 +272,17 @@ Errors have one shape. `code` is stable and meant for programs; `message` is for
 { "error": { "code": "unauthenticated", "message": "A Session is required." } }
 ```
 
-| Status | Code                  | Meaning                                                                                 |
-| ------ | --------------------- | --------------------------------------------------------------------------------------- |
-| `400`  | `invalid_request`     | Malformed JSON, a body over 100 kB, or missing, invalid or unknown fields               |
-| `401`  | `invalid_credentials` | Wrong username or password, or a Deactivated Worker                                     |
-| `401`  | `unauthenticated`     | The request has no valid Session                                                        |
-| `403`  | `forbidden`           | The Worker's Role does not allow this                                                   |
-| `404`  | `not_found`           | There is nothing at this address, or no Item with this id                               |
-| `409`  | `sku_taken`           | Another Item already has this SKU, see [SKU rules](#sku-rules)                          |
-| `409`  | `insufficient_stock`  | The Write-off is larger than Stock, see [Recording a Write-off](#recording-a-write-off) |
-| `429`  | `too_many_attempts`   | Too many failed logins, see [Login attempt limit](#login-attempt-limit)                 |
-| `500`  | `internal_error`      | Unexpected failure; the details are only in the server logs                             |
+| Status | Code                  | Meaning                                                                                                   |
+| ------ | --------------------- | --------------------------------------------------------------------------------------------------------- |
+| `400`  | `invalid_request`     | Malformed JSON, a body over 100 kB, missing, invalid or unknown fields, or an invalid `limit` or `cursor` |
+| `401`  | `invalid_credentials` | Wrong username or password, or a Deactivated Worker                                                       |
+| `401`  | `unauthenticated`     | The request has no valid Session                                                                          |
+| `403`  | `forbidden`           | The Worker's Role does not allow this                                                                     |
+| `404`  | `not_found`           | There is nothing at this address, or no Item with this id                                                 |
+| `409`  | `sku_taken`           | Another Item already has this SKU, see [SKU rules](#sku-rules)                                            |
+| `409`  | `insufficient_stock`  | The Write-off is larger than Stock, see [Recording a Write-off](#recording-a-write-off)                   |
+| `429`  | `too_many_attempts`   | Too many failed logins, see [Login attempt limit](#login-attempt-limit)                                   |
+| `500`  | `internal_error`      | Unexpected failure; the details are only in the server logs                                               |
 
 The `503` response of `GET /health` is the exception and keeps its own shape.
 

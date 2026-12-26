@@ -1,7 +1,8 @@
-import { eq } from "drizzle-orm";
+import { eq, gt } from "drizzle-orm";
 import { z } from "zod";
 import type { Queries } from "./db/client.ts";
 import { items, movements, UNITS } from "./db/schema.ts";
+import { type PageQuery, pageQuerySchema, toPage } from "./pages.ts";
 import {
   fitsUnit,
   fromThousandths,
@@ -17,6 +18,10 @@ const SKU_MESSAGE =
 
 // Both patterns refuse \p{Cs}, half of a character: SQLite cannot store it.
 
+const storedSkuSchema = z
+  .string()
+  .regex(/^[^\p{Cc}\p{Cs}]{1,64}$/u, SKU_MESSAGE);
+
 /** What an Admin sends to create an Item. */
 export const newItemSchema = bodySchema({
   name: z
@@ -28,12 +33,15 @@ export const newItemSchema = bodySchema({
     // Not in SQLite, which changes the case of ASCII letters only.
     .transform((sku) => sku.trim().toUpperCase().normalize("NFC"))
     // Checked last, because normalization can change the length.
-    .pipe(z.string().regex(/^[^\p{Cc}\p{Cs}]{1,64}$/u, SKU_MESSAGE)),
+    .pipe(storedSkuSchema),
   unit: z.enum(UNITS, `unit must be one of ${UNITS.join(", ")}.`),
   minStock: quantitySchema("minStock", { allowZero: true }).default(0),
 }).refine(({ minStock, unit }) => fitsUnit(minStock, unit), {
   error: "minStock must be whole for pcs.",
 });
+
+/** What a Worker sends to list Items, which are sorted by SKU. */
+export const itemsQuerySchema = pageQuerySchema(storedSkuSchema);
 
 export type NewItem = z.output<typeof newItemSchema>;
 
@@ -66,13 +74,36 @@ export function createItem(
   return row && presentItem(row, 0);
 }
 
+function selectItems(db: Queries) {
+  return (
+    db
+      .select({ item: items, stockThousandths })
+      .from(items)
+      .leftJoin(movements, eq(movements.itemId, items.id))
+      // Unique like the id, but lets a list sorted by SKU stop at its limit
+      // instead of first calculating the Stock of every Item.
+      .groupBy(items.sku)
+  );
+}
+
 export function findItem(db: Queries, id: number): Item | undefined {
-  const row = db
-    .select({ item: items, stockThousandths })
-    .from(items)
-    .leftJoin(movements, eq(movements.itemId, items.id))
-    .where(eq(items.id, id))
-    .groupBy(items.id)
-    .get();
+  const row = selectItems(db).where(eq(items.id, id)).get();
   return row && presentItem(row.item, row.stockThousandths);
+}
+
+export function listItems(
+  db: Queries,
+  { limit, cursor }: PageQuery<string>,
+): { items: Item[]; nextCursor: string | null } {
+  const found = selectItems(db)
+    .where(cursor === undefined ? undefined : gt(items.sku, cursor))
+    // SQLite compares UTF-8 bytes, which is the order of code points.
+    .orderBy(items.sku)
+    .limit(limit + 1)
+    .all();
+  const { rows, nextCursor } = toPage(found, limit, (row) => row.item.sku);
+  return {
+    items: rows.map((row) => presentItem(row.item, row.stockThousandths)),
+    nextCursor,
+  };
 }

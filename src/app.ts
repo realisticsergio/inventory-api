@@ -11,6 +11,7 @@ import { loginHandler, logoutHandler, meHandler } from "./routes/auth.ts";
 import { healthHandler } from "./routes/health.ts";
 import {
   createItemHandler,
+  listItemsHandler,
   recordMovementHandler,
   viewItemHandler,
 } from "./routes/items.ts";
@@ -50,6 +51,7 @@ export function createApp({
   app.get("/auth/me", meHandler);
   app.post("/auth/logout", logoutHandler({ db, cookieSecure }));
   app.post("/items", requireAdmin, jsonBody, createItemHandler(db));
+  app.get("/items", listItemsHandler(db));
   app.get("/items/:id", viewItemHandler(db));
   app.post(
     "/items/:id/receipts",

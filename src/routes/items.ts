@@ -1,7 +1,13 @@
 import type { RequestHandler, Response } from "express";
 import type { Db } from "../db/client.ts";
 import { sendError, sendInvalidInput } from "../errors.ts";
-import { createItem, findItem, newItemSchema } from "../items.ts";
+import {
+  createItem,
+  findItem,
+  itemsQuerySchema,
+  listItems,
+  newItemSchema,
+} from "../items.ts";
 import { currentWorker } from "../middleware/authentication.ts";
 import {
   type MovementType,
@@ -36,6 +42,17 @@ export function createItemHandler(db: Db): RequestHandler {
       return;
     }
     res.status(201).json(item);
+  };
+}
+
+export function listItemsHandler(db: Db): RequestHandler {
+  return (req, res) => {
+    const query = itemsQuerySchema.safeParse(req.query);
+    if (!query.success) {
+      sendInvalidInput(res, query.error);
+      return;
+    }
+    res.json(listItems(db, query.data));
   };
 }
 
