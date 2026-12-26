@@ -1,0 +1,1 @@
+ALTER TABLE `workers` ADD `deactivated` integer DEFAULT false NOT NULL;

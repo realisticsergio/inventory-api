@@ -1,6 +1,6 @@
 # inventory-api
 
-Backend for tracking stock quantities. Currently it has a health check, login and logout for Workers, and commands that create them and change their Role.
+Backend for tracking stock quantities. Currently it has a health check, login and logout for Workers, and commands that manage their accounts.
 
 ## Setup
 
@@ -53,6 +53,34 @@ The new Role applies from the Worker's next request. Their Sessions continue, so
 
 If the Worker does not exist or the Role is not `admin` or `storekeeper`, the command explains it, changes nothing and exits with a non-zero code.
 
+## Resetting a password
+
+```sh
+npm run worker:reset-password olena
+```
+
+The new password is asked for at a hidden prompt and follows the same rules as in [Creating Workers](#creating-workers). The old password stops working and all the Worker's Sessions end at once. A Deactivated Worker stays Deactivated.
+
+A reset does not clear the [login attempt limit](#login-attempt-limit): a Worker who has reached it still has to wait.
+
+## Deactivating and reactivating Workers
+
+When a Worker leaves, deactivate them:
+
+```sh
+npm run worker:deactivate olena
+```
+
+All their Sessions end at once and they can no longer log in. The account is kept, so a Worker who returns can be reactivated:
+
+```sh
+npm run worker:reactivate olena
+```
+
+They log in with the password they had before. Their old Sessions do not come back.
+
+These commands and `worker:reset-password` need no server restart and apply pending migrations first. If the Worker does not exist, or the new password breaks the rules, they explain it, change nothing and exit with a non-zero code.
+
 ## Logging in
 
 `POST /auth/login` takes a JSON body with `username` and `password`. Letter case in the username does not matter.
@@ -67,9 +95,9 @@ It returns `200` and starts a Session:
 { "username": "olena", "role": "admin" }
 ```
 
-The Session is carried in a cookie named `session`, which browsers send back by themselves. It ends seven days after login, or sooner at logout, and is never extended. A Worker can have several Sessions at once, for example on a phone and a computer. A successful login that arrives with a valid Session cookie replaces that Session; a failed one leaves it alone.
+The Session is carried in a cookie named `session`, which browsers send back by themselves. It ends seven days after login, or sooner at logout, a password reset or deactivation, and is never extended. A Worker can have several Sessions at once, for example on a phone and a computer. A successful login that arrives with a valid Session cookie replaces that Session; a failed one leaves it alone.
 
-A wrong password and an unknown username return the same `401`, so that the answer does not reveal who works here.
+A wrong password, an unknown username and a Deactivated Worker return the same `401`, so that the answer does not reveal who works here.
 
 `GET /auth/me` returns the same `username` and `role` for the current Session. The Role is always the current one, even if it changed after login.
 
@@ -115,7 +143,7 @@ Errors have one shape. `code` is stable and meant for programs; `message` is for
 | Status | Code                  | Meaning                                                                    |
 | ------ | --------------------- | -------------------------------------------------------------------------- |
 | `400`  | `invalid_request`     | Malformed JSON, a body over 100 kB, or fields that are missing or not text |
-| `401`  | `invalid_credentials` | Login with a wrong username or password                                    |
+| `401`  | `invalid_credentials` | Wrong username or password, or a Deactivated Worker                        |
 | `401`  | `unauthenticated`     | The request has no valid Session                                           |
 | `403`  | `forbidden`           | The Worker's Role does not allow this                                      |
 | `404`  | `not_found`           | There is nothing at this address                                           |
@@ -126,17 +154,20 @@ The `503` response of `GET /health` is the exception and keeps its own shape.
 
 ## Scripts
 
-| Command                      | Purpose                                                         |
-| ---------------------------- | --------------------------------------------------------------- |
-| `npm run dev`                | Start and restart on changes                                    |
-| `npm start`                  | Start                                                           |
-| `npm test`                   | Run tests                                                       |
-| `npm run typecheck`          | Check types                                                     |
-| `npm run lint`               | Check linting and formatting                                    |
-| `npm run format`             | Fix linting and formatting                                      |
-| `npm run db:generate`        | Generate a migration from `src/db/schema.ts`                    |
-| `npm run db:migrate`         | Apply migrations (also done at startup)                         |
-| `npm run worker:create`      | Create a Worker, see [Creating Workers](#creating-workers)      |
-| `npm run worker:change-role` | Change a Worker's Role, see [Changing a Role](#changing-a-role) |
+| Command                         | Purpose                                                                                                  |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `npm run dev`                   | Start and restart on changes                                                                             |
+| `npm start`                     | Start                                                                                                    |
+| `npm test`                      | Run tests                                                                                                |
+| `npm run typecheck`             | Check types                                                                                              |
+| `npm run lint`                  | Check linting and formatting                                                                             |
+| `npm run format`                | Fix linting and formatting                                                                               |
+| `npm run db:generate`           | Generate a migration from `src/db/schema.ts`                                                             |
+| `npm run db:migrate`            | Apply migrations (also done at startup)                                                                  |
+| `npm run worker:create`         | Create a Worker, see [Creating Workers](#creating-workers)                                               |
+| `npm run worker:change-role`    | Change a Worker's Role, see [Changing a Role](#changing-a-role)                                          |
+| `npm run worker:reset-password` | Reset a Worker's password, see [Resetting a password](#resetting-a-password)                             |
+| `npm run worker:deactivate`     | Deactivate a Worker, see [Deactivating and reactivating Workers](#deactivating-and-reactivating-workers) |
+| `npm run worker:reactivate`     | Reactivate a Worker, see [Deactivating and reactivating Workers](#deactivating-and-reactivating-workers) |
 
 Node runs the TypeScript files directly, so there is no build step. Syntax that needs compiling, such as `enum`, is not available.

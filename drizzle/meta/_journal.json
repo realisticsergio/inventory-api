@@ -15,6 +15,13 @@
       "when": 1798274643332,
       "tag": "0001_create_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1798278154835,
+      "tag": "0002_add_worker_deactivated",
+      "breakpoints": true
     }
   ]
 }

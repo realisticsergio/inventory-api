@@ -1,6 +1,7 @@
 import { parseArgs } from "node:util";
 import { type Db, migrateDatabase, openDatabase } from "../db/client.ts";
 import { WorkerError } from "../workers.ts";
+import { promptHidden } from "./prompt.ts";
 
 /** Ends the command with a message for people and a non-zero exit code. */
 export function fail(message: string): never {
@@ -8,18 +9,38 @@ export function fail(message: string): never {
   process.exit(1);
 }
 
-/** Reads the arguments `<username> <role>`, or fails with the usage text. */
-export function readUsernameAndRole(usage: string) {
+/** Reads exactly `count` arguments, or fails with the usage text. */
+function readArguments(count: number, usage: string): string[] {
   try {
     const { positionals } = parseArgs({ allowPositionals: true });
-    const [username, role, ...rest] = positionals;
-    if (username !== undefined && role !== undefined && rest.length === 0) {
-      return { username, role };
+    if (positionals.length === count) {
+      return positionals;
     }
   } catch {
     // An unknown option. Not repeated back, in case it contains a password.
   }
   return fail(usage);
+}
+
+/** Reads the argument `<username>`, or fails with the usage text. */
+export function readUsername(usage: string): string {
+  const [username = ""] = readArguments(1, usage);
+  return username;
+}
+
+/** Reads the arguments `<username> <role>`, or fails with the usage text. */
+export function readUsernameAndRole(usage: string) {
+  const [username = "", role = ""] = readArguments(2, usage);
+  return { username, role };
+}
+
+/** Asks for a password at a hidden prompt, or fails if that is impossible. */
+export async function readPassword(label: string): Promise<string> {
+  if (!process.stdin.isTTY) {
+    // Without a terminal to control, the password could be shown while typed.
+    fail("The password can only be typed in an interactive terminal.");
+  }
+  return (await promptHidden(label)) ?? fail("Cancelled.");
 }
 
 /**

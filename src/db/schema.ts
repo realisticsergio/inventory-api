@@ -9,6 +9,8 @@ export const workers = sqliteTable("workers", {
   username: text().notNull().unique(),
   passwordHash: text("password_hash").notNull(),
   role: text({ enum: ROLES }).notNull(),
+  /** A Deactivated Worker keeps the account but may not log in. */
+  deactivated: integer({ mode: "boolean" }).notNull().default(false),
 });
 
 export const sessions = sqliteTable("sessions", {

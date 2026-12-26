@@ -35,7 +35,10 @@ export function deleteExpiredSessions(db: Db, now: number): void {
     .run();
 }
 
-/** Returns the Worker, with their current Role, if the Session is still valid. */
+/**
+ * Returns the Worker, with their current Role, if the Session is still valid
+ * and the Worker is not Deactivated.
+ */
 export function findSessionWorker(
   db: Db,
   token: string,
@@ -49,6 +52,7 @@ export function findSessionWorker(
       and(
         eq(sessions.tokenHash, hashToken(token)),
         gt(sessions.expiresAt, new Date(now)),
+        eq(workers.deactivated, false),
       ),
     )
     .get();

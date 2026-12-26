@@ -1,7 +1,7 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "./db/client.ts";
-import { ROLES, workers } from "./db/schema.ts";
+import { ROLES, sessions, workers } from "./db/schema.ts";
 import { DUMMY_HASH, hashPassword, verifyPassword } from "./passwords.ts";
 
 /** The columns the rest of the application may see: no password hash. */
@@ -38,6 +38,11 @@ const newWorkerSchema = z.object({
 
 const roleChangeSchema = newWorkerSchema.pick({ username: true, role: true });
 
+const passwordResetSchema = newWorkerSchema.pick({
+  username: true,
+  password: true,
+});
+
 /** Returns the checked input, or throws a `WorkerError` listing its problems. */
 function parseInput<Output>(schema: z.ZodType<Output>, input: unknown): Output {
   const result = schema.safeParse(input);
@@ -70,15 +75,15 @@ export async function createWorker(
   return worker;
 }
 
-/** Takes effect on the Worker's next request; their Sessions continue. */
-export function changeRole(
-  db: Db,
-  input: { username: string; role: string },
+/** Updates the Worker with this username, or throws a `WorkerError`. */
+function updateWorker(
+  db: Pick<Db, "update">,
+  username: string,
+  changes: Partial<typeof workers.$inferInsert>,
 ): Worker {
-  const { username, role } = parseInput(roleChangeSchema, input);
   const worker = db
     .update(workers)
-    .set({ role })
+    .set(changes)
     .where(eq(workers.username, username))
     .returning(workerColumns)
     .get();
@@ -90,9 +95,56 @@ export function changeRole(
   return worker;
 }
 
+/** Updates the Worker and ends all their Sessions, or does neither. */
+function updateWorkerAndEndSessions(
+  db: Db,
+  username: string,
+  changes: Partial<typeof workers.$inferInsert>,
+): Worker {
+  return db.transaction((tx) => {
+    const worker = updateWorker(tx, username, changes);
+    tx.delete(sessions).where(eq(sessions.workerId, worker.id)).run();
+    return worker;
+  });
+}
+
+/** Takes effect on the Worker's next request; their Sessions continue. */
+export function changeRole(
+  db: Db,
+  input: { username: string; role: string },
+): Worker {
+  const { username, role } = parseInput(roleChangeSchema, input);
+  return updateWorker(db, username, { role });
+}
+
+/** Replaces a forgotten password and ends all Sessions of the Worker. */
+export async function resetPassword(
+  db: Db,
+  input: { username: string; password: string },
+): Promise<Worker> {
+  const { username, password } = parseInput(passwordResetSchema, input);
+  const passwordHash = await hashPassword(password);
+  return updateWorkerAndEndSessions(db, username, { passwordHash });
+}
+
+/** Cuts the Worker off at once but keeps the account. */
+export function deactivateWorker(db: Db, username: string): Worker {
+  return updateWorkerAndEndSessions(db, parseInput(usernameSchema, username), {
+    deactivated: true,
+  });
+}
+
+/** Lets a Deactivated Worker log in again, with the password they had. */
+export function reactivateWorker(db: Db, username: string): Worker {
+  return updateWorker(db, parseInput(usernameSchema, username), {
+    deactivated: false,
+  });
+}
+
 /**
- * Returns the Worker with this username and password, if there is one. Takes
- * as long for an unknown username, so that timing does not reveal who exists.
+ * Returns the Worker with this username and password, if there is one and they
+ * are not Deactivated. Takes as long for an unknown username or a Deactivated
+ * Worker, so that timing does not reveal who exists.
  */
 export async function verifyCredentials(
   db: Db,
@@ -109,5 +161,17 @@ export async function verifyCredentials(
   if (!found || !matches) {
     return undefined;
   }
-  return { id: found.id, username: found.username, role: found.role };
+  // Read again: during the verification, a command may have reset the password
+  // or deactivated the Worker, and the login must not outlive that.
+  return db
+    .select(workerColumns)
+    .from(workers)
+    .where(
+      and(
+        eq(workers.id, found.id),
+        eq(workers.passwordHash, found.passwordHash),
+        eq(workers.deactivated, false),
+      ),
+    )
+    .get();
 }
